@@ -3,8 +3,9 @@ title: Expense Tracker
 emoji: 💰
 colorFrom: indigo
 colorTo: purple
-sdk: docker
-app_port: 7860
+sdk: gradio
+sdk_version: 5.20.0
+app_file: space_app.py
 pinned: false
 ---
 
@@ -32,20 +33,21 @@ A full-stack Expense Tracker web application built with **React.js (Vite)**, **P
 
 ```text
 ExpenseTracker/
-├── Dockerfile        # Multi-stage build (React + FastAPI on port 7860)
+├── space_app.py      # Hugging Face Gradio Space entry point
+├── render.yaml       # Render.com 1-click deployment configuration
 ├── backend/          # FastAPI + SQLite3 REST API
 ├── frontend/         # React.js (Vite) SPA
 ├── docs/             # Architecture & Low-Level Design
 └── README.md
 ```
 
-## Free Deployment to Hugging Face Spaces (Docker)
+## Free Deployment to Hugging Face Spaces (Gradio SDK — 100% Free)
 
 1. **Create a Space on Hugging Face:**
    - Go to [huggingface.co/new-space](https://huggingface.co/new-space).
    - Enter your Space name (e.g., `expense-tracker`).
-   - Select **Docker** as the Space SDK.
-   - Choose **Blank** template and keep it **Public** or **Private**.
+   - Select **Gradio** as the Space SDK (**Free / No credit card required**).
+   - Keep it **Public** or **Private**.
    - Click **Create Space**.
 
 2. **Push your code to Hugging Face:**
@@ -54,11 +56,11 @@ ExpenseTracker/
      git remote add space https://huggingface.co/spaces/<YOUR_HF_USERNAME>/<SPACE_NAME>
      git push space main
      ```
-   - Hugging Face will automatically trigger the multi-stage Docker build, compile the React frontend, package FastAPI, and launch the application on port `7860`.
+   - Hugging Face will install dependencies from `requirements.txt`, run `space_app.py`, and launch your full application.
 
 3. **Persistent Storage (Optional):**
-   - In your Space settings on Hugging Face, enable **Persistent Storage** (under Space Hardware).
-   - The app automatically detects `/data` and stores `expense_tracker.db` there, ensuring your data is permanently preserved across container restarts.
+   - In Space Settings, enable **Persistent Storage** if desired.
+   - The application automatically detects `/data` and saves `expense_tracker.db` there.
 
 ---
 

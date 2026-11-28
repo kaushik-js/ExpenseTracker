@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.db
+*.db-shm
+*.db-wal
+.pytest_cache/
+
+# Node / React
+node_modules/
+frontend/dist/
+.env
+.env.local
+
+# IDE
+.idea/
+.vscode/
+*.iml

@@ -1,0 +1,415 @@
+import React, { useState, useEffect } from 'react'
+import { api } from '../api/client'
+
+export default function PersonDashboard() {
+  const [persons, setPersons] = useState([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [selectedPersonId, setSelectedPersonId] = useState(null)
+  const [personDashboard, setPersonDashboard] = useState(null)
+  const [accounts, setAccounts] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  // New Person Modal
+  const [isNewPersonModalOpen, setIsNewPersonModalOpen] = useState(false)
+  const [newPersonData, setNewPersonData] = useState({ name: '', phone: '', email: '', notes: '' })
+
+  // Settlement Modal
+  const [isSettleModalOpen, setIsSettleModalOpen] = useState(false)
+  const [settleMode, setSettleMode] = useState('FULL')
+  const [customAmount, setCustomAmount] = useState('')
+  const [settleBankId, setSettleBankId] = useState('')
+  const [settleNote, setSettleNote] = useState('')
+
+  const loadPersons = () => {
+    setLoading(true)
+    api
+      .getPersons(searchQuery)
+      .then((data) => setPersons(data || []))
+      .catch((err) => alert(err.message))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    api.getAccounts().then((accs) => setAccounts(accs.items || []))
+  }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadPersons()
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  const selectPerson = (id) => {
+    setSelectedPersonId(id)
+    api
+      .getPersonDashboard(id)
+      .then((data) => setPersonDashboard(data))
+      .catch((err) => alert(err.message))
+  }
+
+  const handleCreatePerson = async (e) => {
+    e.preventDefault()
+    try {
+      await api.createPerson(newPersonData)
+      setIsNewPersonModalOpen(false)
+      setNewPersonData({ name: '', phone: '', email: '', notes: '' })
+      loadPersons()
+    } catch (err) {
+      alert(err.message)
+    }
+  }
+
+  const handleOpenSettleModal = (mode) => {
+    setSettleMode(mode)
+    const net = Math.abs(personDashboard?.summary?.net_balance || 0)
+    setCustomAmount(mode === 'FULL' ? net.toFixed(2) : '')
+    setSettleBankId(accounts[0]?.id || '')
+    setSettleNote('')
+    setIsSettleModalOpen(true)
+  }
+
+  const handleSettleSubmit = async (e) => {
+    e.preventDefault()
+    try {
+      const payload = {
+        person_id: selectedPersonId,
+        mode: settleMode,
+        bank_account_id: settleBankId ? parseInt(settleBankId) : null,
+        note: settleNote || null,
+      }
+      if (settleMode === 'CUSTOM') {
+        payload.amount = parseFloat(customAmount)
+      }
+      await api.createSettlement(payload)
+      setIsSettleModalOpen(false)
+      selectPerson(selectedPersonId)
+      loadPersons()
+    } catch (err) {
+      alert(err.message)
+    }
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+        <h1>Persons &amp; Split Tracking</h1>
+        <button className="btn" onClick={() => setIsNewPersonModalOpen(true)}>
+          + Add Person
+        </button>
+      </div>
+
+      <div className="grid grid-2">
+        {/* Left Column: Person Search & List */}
+        <div>
+          <div className="card" style={{ marginBottom: '1rem' }}>
+            <input
+              type="text"
+              placeholder="Search person by name, phone, or email..."
+              className="input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {persons.map((p) => {
+              const isSelected = selectedPersonId === p.person.id
+              const net = p.net_balance
+              return (
+                <div
+                  key={p.person.id}
+                  className="card"
+                  style={{
+                    cursor: 'pointer',
+                    borderColor: isSelected ? 'var(--primary)' : 'var(--border)',
+                    boxShadow: isSelected ? '0 0 0 2px rgba(79,70,229,0.2)' : 'none',
+                  }}
+                  onClick={() => selectPerson(p.person.id)}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>{p.person.name}</h3>
+                      {p.person.phone && (
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{p.person.phone}</p>
+                      )}
+                    </div>
+                    <div>
+                      {p.status === 'OWES_ME' && (
+                        <span className="badge badge-success">Owes Me: ${net.toFixed(2)}</span>
+                      )}
+                      {p.status === 'I_OWE' && (
+                        <span className="badge badge-danger">I Owe: ${Math.abs(net).toFixed(2)}</span>
+                      )}
+                      {p.status === 'SETTLED' && <span className="badge badge-neutral">Settled ($0.00)</span>}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Right Column: Person Dashboard & Ledger */}
+        <div>
+          {personDashboard ? (
+            <div>
+              {/* Summary Card */}
+              <div className="card" style={{ marginBottom: '1.25rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div>
+                    <h2 style={{ fontSize: '1.25rem' }}>{personDashboard.person.name}'s Dashboard</h2>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                      Shared transactions &amp; settlements with you
+                    </p>
+                  </div>
+                  <div>
+                    {personDashboard.summary.net_balance !== 0 && (
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <button
+                          className="btn btn-success btn-sm"
+                          onClick={() => handleOpenSettleModal('FULL')}
+                        >
+                          Mark Settled
+                        </button>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleOpenSettleModal('CUSTOM')}
+                        >
+                          Custom Settle
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-3" style={{ marginTop: '1rem' }}>
+                  <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: 6 }}>
+                    <div className="card-title">They Owe Me</div>
+                    <div style={{ fontWeight: 700, color: 'var(--success)' }}>
+                      ${personDashboard.summary.total_they_owe_me.toFixed(2)}
+                    </div>
+                  </div>
+                  <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: 6 }}>
+                    <div className="card-title">I Owe Them</div>
+                    <div style={{ fontWeight: 700, color: 'var(--danger)' }}>
+                      ${personDashboard.summary.total_i_owe_them.toFixed(2)}
+                    </div>
+                  </div>
+                  <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: 6 }}>
+                    <div className="card-title">Net Balance</div>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: '1.1rem',
+                        color:
+                          personDashboard.summary.net_balance > 0
+                            ? 'var(--success)'
+                            : personDashboard.summary.net_balance < 0
+                            ? 'var(--danger)'
+                            : 'inherit',
+                      }}
+                    >
+                      {personDashboard.summary.net_balance > 0
+                        ? `Owes you $${personDashboard.summary.net_balance.toFixed(2)}`
+                        : personDashboard.summary.net_balance < 0
+                        ? `You owe $${Math.abs(personDashboard.summary.net_balance).toFixed(2)}`
+                        : 'Settled ($0.00)'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Chronological Ledger Table */}
+              <div className="card">
+                <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Chronological Ledger</h3>
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Type</th>
+                        <th>Description</th>
+                        <th>Total</th>
+                        <th>Their Share / Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {personDashboard.ledger.length === 0 ? (
+                        <tr>
+                          <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                            No transactions or settlements found.
+                          </td>
+                        </tr>
+                      ) : (
+                        personDashboard.ledger.map((entry, idx) => (
+                          <tr key={idx}>
+                            <td>{entry.timestamp.substring(0, 10)}</td>
+                            <td>
+                              <span
+                                className={`badge ${
+                                  entry.entry_type === 'TRANSACTION' ? 'badge-neutral' : 'badge-success'
+                                }`}
+                              >
+                                {entry.entry_type}
+                              </span>
+                            </td>
+                            <td>{entry.description}</td>
+                            <td>${entry.total_amount.toFixed(2)}</td>
+                            <td style={{ fontWeight: 600 }}>
+                              {entry.entry_type === 'TRANSACTION'
+                                ? `$${entry.person_share.toFixed(2)}`
+                                : `$${entry.settlement_amount.toFixed(2)}`}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+              Select a person from the list to view their detailed transaction ledger and settlements.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* New Person Modal */}
+      {isNewPersonModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <div className="modal-header">
+              <h2 className="modal-title">Add Person Contact</h2>
+              <button className="close-btn" onClick={() => setIsNewPersonModalOpen(false)}>
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleCreatePerson}>
+              <div style={{ marginBottom: '0.75rem' }}>
+                <label className="card-title">Full Name</label>
+                <input
+                  type="text"
+                  className="input"
+                  required
+                  value={newPersonData.name}
+                  onChange={(e) => setNewPersonData({ ...newPersonData, name: e.target.value })}
+                />
+              </div>
+              <div style={{ marginBottom: '0.75rem' }}>
+                <label className="card-title">Phone (Optional)</label>
+                <input
+                  type="text"
+                  className="input"
+                  value={newPersonData.phone}
+                  onChange={(e) => setNewPersonData({ ...newPersonData, phone: e.target.value })}
+                />
+              </div>
+              <div style={{ marginBottom: '0.75rem' }}>
+                <label className="card-title">Email (Optional)</label>
+                <input
+                  type="email"
+                  className="input"
+                  value={newPersonData.email}
+                  onChange={(e) => setNewPersonData({ ...newPersonData, email: e.target.value })}
+                />
+              </div>
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label className="card-title">Notes</label>
+                <input
+                  type="text"
+                  className="input"
+                  value={newPersonData.notes}
+                  onChange={(e) => setNewPersonData({ ...newPersonData, notes: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setIsNewPersonModalOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn">
+                  Save Person
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Settle Modal */}
+      {isSettleModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <div className="modal-header">
+              <h2 className="modal-title">
+                {settleMode === 'FULL' ? 'Mark as Settled (Full)' : 'Custom Amount Settlement'}
+              </h2>
+              <button className="close-btn" onClick={() => setIsSettleModalOpen(false)}>
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleSettleSubmit}>
+              <p style={{ marginBottom: '1rem', color: 'var(--text-muted)' }}>
+                Max settlement allowed is the current owing amount:{' '}
+                <strong>${Math.abs(personDashboard?.summary?.net_balance || 0).toFixed(2)}</strong>.
+              </p>
+
+              {settleMode === 'CUSTOM' && (
+                <div style={{ marginBottom: '0.75rem' }}>
+                  <label className="card-title">Settlement Amount ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="input"
+                    required
+                    max={Math.abs(personDashboard?.summary?.net_balance || 0)}
+                    value={customAmount}
+                    onChange={(e) => setCustomAmount(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div style={{ marginBottom: '0.75rem' }}>
+                <label className="card-title">Deposit / Withdraw Bank Account (Optional)</label>
+                <select
+                  className="select"
+                  value={settleBankId}
+                  onChange={(e) => setSettleBankId(e.target.value)}
+                >
+                  <option value="">No bank update</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.bank_name} (${a.current_balance})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label className="card-title">Settlement Note (Optional)</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="e.g., UPI transfer / Cash"
+                  value={settleNote}
+                  onChange={(e) => setSettleNote(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setIsSettleModalOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-success">
+                  Confirm Settlement
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

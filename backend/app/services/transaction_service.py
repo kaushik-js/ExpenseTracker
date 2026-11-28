@@ -1,0 +1,265 @@
+import sqlite3
+from app.core.exceptions import AppError
+from app.repositories import (
+    account_repo,
+    category_repo,
+    person_repo,
+    transaction_repo,
+)
+from app.schemas.transaction import (
+    SplitResponse,
+    TransactionCreate,
+    TransactionListResponse,
+    TransactionResponse,
+    TransactionUpdate,
+)
+
+
+class TransactionService:
+    @staticmethod
+    def _validate_foreign_keys(
+        conn: sqlite3.Connection,
+        category_id: int | None,
+        bank_account_id: int | None,
+        paid_by_person_id: int | None,
+        split_person_ids: list[int],
+    ) -> None:
+        if category_id is not None:
+            if not category_repo.get_category_by_id(conn, category_id):
+                raise AppError("CATEGORY_NOT_FOUND", f"Category with ID {category_id} does not exist.", 404)
+
+        if bank_account_id is not None:
+            if not account_repo.get_account_by_id(conn, bank_account_id):
+                raise AppError("ACCOUNT_NOT_FOUND", f"Bank account with ID {bank_account_id} does not exist.", 404)
+
+        if paid_by_person_id is not None:
+            if not person_repo.get_person_by_id(conn, paid_by_person_id):
+                raise AppError("PERSON_NOT_FOUND", f"Payer person with ID {paid_by_person_id} does not exist.", 404)
+
+        for pid in split_person_ids:
+            if not person_repo.get_person_by_id(conn, pid):
+                raise AppError("PERSON_NOT_FOUND", f"Split person with ID {pid} does not exist.", 404)
+
+    @staticmethod
+    def _apply_bank_balance_delta(
+        conn: sqlite3.Connection,
+        bank_account_id: int | None,
+        tx_type: str,
+        amount: float,
+        paid_by_person_id: int | None,
+        is_reversal: bool = False,
+    ) -> None:
+        """Synchronizes bank account balance if transaction was funded by SELF."""
+        if not bank_account_id or paid_by_person_id is not None:
+            return
+
+        # Normal effect: EXPENSE debits (-), INCOME credits (+)
+        # Reversal effect: EXPENSE credits (+), INCOME debits (-)
+        multiplier = -1.0 if is_reversal else 1.0
+        delta = -amount if tx_type == "EXPENSE" else amount
+        account_repo.adjust_balance(conn, bank_account_id, round(delta * multiplier, 2))
+
+    @staticmethod
+    def create_transaction(conn: sqlite3.Connection, data: TransactionCreate) -> TransactionResponse:
+        with conn:
+            split_pids = [s.person_id for s in data.splits]
+            TransactionService._validate_foreign_keys(
+                conn,
+                data.category_id,
+                data.bank_account_id,
+                data.paid_by_person_id,
+                split_pids,
+            )
+
+            splits_data = [s.model_dump() for s in data.splits]
+            tx_row = transaction_repo.create_transaction(
+                conn,
+                tx_type=data.type,
+                amount=data.amount,
+                my_share_amount=data.my_share_amount,
+                description=data.description,
+                transaction_at=data.transaction_at,
+                category_id=data.category_id,
+                bank_account_id=data.bank_account_id,
+                paid_by_person_id=data.paid_by_person_id,
+                splits=splits_data,
+            )
+
+            TransactionService._apply_bank_balance_delta(
+                conn,
+                bank_account_id=data.bank_account_id,
+                tx_type=data.type,
+                amount=data.amount,
+                paid_by_person_id=data.paid_by_person_id,
+                is_reversal=False,
+            )
+
+            splits = transaction_repo.get_splits_for_transaction(conn, tx_row["id"])
+            return TransactionResponse(
+                **dict(tx_row),
+                splits=[SplitResponse(**s) for s in splits],
+            )
+
+    @staticmethod
+    def get_transaction(conn: sqlite3.Connection, tx_id: int) -> TransactionResponse:
+        tx = transaction_repo.get_transaction_by_id(conn, tx_id)
+        if not tx:
+            raise AppError("TRANSACTION_NOT_FOUND", f"Transaction with ID {tx_id} not found.", 404)
+        splits = transaction_repo.get_splits_for_transaction(conn, tx_id)
+        return TransactionResponse(**dict(tx), splits=[SplitResponse(**s) for s in splits])
+
+    @staticmethod
+    def list_transactions(
+        conn: sqlite3.Connection,
+        tx_type: str | None = None,
+        category_id: int | None = None,
+        bank_account_id: int | None = None,
+        person_id: int | None = None,
+        debt_filter: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        search_query: str | None = None,
+        page: int = 1,
+        limit: int = 50,
+    ) -> TransactionListResponse:
+        offset = (page - 1) * limit
+        rows, total = transaction_repo.list_transactions(
+            conn,
+            tx_type=tx_type,
+            category_id=category_id,
+            bank_account_id=bank_account_id,
+            person_id=person_id,
+            debt_filter=debt_filter,
+            start_date=start_date,
+            end_date=end_date,
+            search_query=search_query,
+            limit=limit,
+            offset=offset,
+        )
+
+        items: list[TransactionResponse] = []
+        for r in rows:
+            splits = transaction_repo.get_splits_for_transaction(conn, r["id"])
+            items.append(TransactionResponse(**dict(r), splits=[SplitResponse(**s) for s in splits]))
+
+        return TransactionListResponse(
+            items=items,
+            total_count=total,
+            page=page,
+            limit=limit,
+        )
+
+    @staticmethod
+    def update_transaction(
+        conn: sqlite3.Connection, tx_id: int, data: TransactionUpdate
+    ) -> TransactionResponse:
+        with conn:
+            existing = transaction_repo.get_transaction_by_id(conn, tx_id)
+            if not existing:
+                raise AppError("TRANSACTION_NOT_FOUND", f"Transaction with ID {tx_id} not found.", 404)
+
+            # Determine new values with fallback to existing
+            new_type = data.type if data.type is not None else existing["type"]
+            new_amount = round(data.amount, 2) if data.amount is not None else float(existing["amount"])
+            new_my_share = (
+                round(data.my_share_amount, 2)
+                if data.my_share_amount is not None
+                else float(existing["my_share_amount"])
+            )
+            new_desc = data.description if data.description is not None else existing["description"]
+            new_tx_at = data.transaction_at if data.transaction_at is not None else existing["transaction_at"]
+            new_cat_id = data.category_id if data.category_id is not None else existing["category_id"]
+            new_bank_id = (
+                data.bank_account_id if data.bank_account_id is not None else existing["bank_account_id"]
+            )
+            new_paid_by = (
+                data.paid_by_person_id if data.paid_by_person_id is not None else existing["paid_by_person_id"]
+            )
+
+            # Splits validation
+            splits_data = None
+            if data.splits is not None:
+                split_pids = [s.person_id for s in data.splits]
+                split_total = round(sum(s.share_amount for s in data.splits), 2)
+                if new_paid_by is None:
+                    if abs(round(new_my_share + split_total, 2) - new_amount) > 0.01:
+                        raise AppError(
+                            "INVALID_SPLITS",
+                            f"When paid by self, sum of my_share_amount ({new_my_share}) and splits ({split_total}) must equal amount ({new_amount}).",
+                            400,
+                        )
+                else:
+                    if round(new_my_share + split_total, 2) > new_amount + 0.01:
+                        raise AppError(
+                            "INVALID_SPLITS",
+                            f"Sum of my_share_amount ({new_my_share}) and splits ({split_total}) cannot exceed amount ({new_amount}).",
+                            400,
+                        )
+                splits_data = [s.model_dump() for s in data.splits]
+            else:
+                existing_splits = transaction_repo.get_splits_for_transaction(conn, tx_id)
+                split_pids = [s["person_id"] for s in existing_splits]
+
+            TransactionService._validate_foreign_keys(
+                conn, new_cat_id, new_bank_id, new_paid_by, split_pids
+            )
+
+            # 1. Reverse old transaction bank balance effect
+            TransactionService._apply_bank_balance_delta(
+                conn,
+                bank_account_id=existing["bank_account_id"],
+                tx_type=existing["type"],
+                amount=float(existing["amount"]),
+                paid_by_person_id=existing["paid_by_person_id"],
+                is_reversal=True,
+            )
+
+            # 2. Update transaction row and splits
+            updated_tx = transaction_repo.update_transaction(
+                conn,
+                tx_id=tx_id,
+                tx_type=new_type,
+                amount=new_amount,
+                my_share_amount=new_my_share,
+                description=new_desc,
+                transaction_at=new_tx_at,
+                category_id=new_cat_id,
+                bank_account_id=new_bank_id,
+                paid_by_person_id=new_paid_by,
+                splits=splits_data,
+            )
+
+            # 3. Apply new transaction bank balance effect
+            TransactionService._apply_bank_balance_delta(
+                conn,
+                bank_account_id=new_bank_id,
+                tx_type=new_type,
+                amount=new_amount,
+                paid_by_person_id=new_paid_by,
+                is_reversal=False,
+            )
+
+            splits = transaction_repo.get_splits_for_transaction(conn, tx_id)
+            return TransactionResponse(
+                **dict(updated_tx),
+                splits=[SplitResponse(**s) for s in splits],
+            )
+
+    @staticmethod
+    def delete_transaction(conn: sqlite3.Connection, tx_id: int) -> None:
+        with conn:
+            existing = transaction_repo.get_transaction_by_id(conn, tx_id)
+            if not existing:
+                raise AppError("TRANSACTION_NOT_FOUND", f"Transaction with ID {tx_id} not found.", 404)
+
+            # Reverse bank balance effect
+            TransactionService._apply_bank_balance_delta(
+                conn,
+                bank_account_id=existing["bank_account_id"],
+                tx_type=existing["type"],
+                amount=float(existing["amount"]),
+                paid_by_person_id=existing["paid_by_person_id"],
+                is_reversal=True,
+            )
+
+            transaction_repo.delete_transaction(conn, tx_id)

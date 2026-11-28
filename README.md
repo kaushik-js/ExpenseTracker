@@ -9,7 +9,10 @@ A full-stack Expense Tracker web application built with **React.js (Vite)**, **P
 - **Person Search & Dashboard:** Search any person by name to view a dedicated ledger of shared transactions, how much they owe you, how much you owe them, and net balance.
 - **Settlements:** Mark a balance as **Settled** in full or record a **Custom Amount** settlement (capped at the current owing amount).
 - **Main Analytics Dashboard:** Analyze expenditure and cashflow with `daily`, `monthly`, and `yearly` granularity, plus filters for `income`, `expense`, `category`, `owes by`, and `I owes`.
-- **Bank Account Profiles:** Maintain unlinked bank account profiles (bank name, account number, account type, current balance) that automatically sync with transactions and settlements.
+- **Bank & Credit Card Profiles:** Maintain unlinked profiles (`SAVINGS`, `CHECKING`, `CREDIT_CARD`, `CASH`, `WALLET`) that automatically sync with transactions and settlements.
+- **Inter-Account Transfers:** Transfer funds between any accounts (e.g. pay credit card bills from checking, ATM withdrawals) with full audit logging and automatic balance synchronization.
+- **Customizable Categories:** Add, edit, or delete income and expense categories (with safe in-use protections).
+- **Backup & Restore:** Generate live, ACID-consistent `.db` snapshots using SQLite's online backup API, and restore from any valid backup file with schema validation.
 
 ## Documentation
 

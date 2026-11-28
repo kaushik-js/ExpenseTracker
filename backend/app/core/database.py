@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS bank_accounts (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     bank_name       TEXT NOT NULL,
     account_number  TEXT NOT NULL,
-    account_type    TEXT NOT NULL DEFAULT 'SAVINGS' CHECK (account_type IN ('SAVINGS', 'CHECKING', 'CASH', 'WALLET')),
+    account_type    TEXT NOT NULL DEFAULT 'SAVINGS' CHECK (account_type IN ('SAVINGS', 'CHECKING', 'CASH', 'WALLET', 'CREDIT_CARD')),
     current_balance REAL NOT NULL DEFAULT 0.0,
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -74,6 +74,19 @@ CREATE TABLE IF NOT EXISTS settlements (
 );
 CREATE INDEX IF NOT EXISTS idx_settlements_person ON settlements(person_id);
 CREATE INDEX IF NOT EXISTS idx_settlements_at ON settlements(settled_at);
+
+CREATE TABLE IF NOT EXISTS transfers (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_account_id INTEGER NOT NULL REFERENCES bank_accounts(id) ON DELETE RESTRICT,
+    to_account_id   INTEGER NOT NULL REFERENCES bank_accounts(id) ON DELETE RESTRICT,
+    amount          REAL NOT NULL CHECK (amount > 0),
+    transfer_at     TEXT NOT NULL,
+    notes           TEXT,
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_transfers_from ON transfers(from_account_id);
+CREATE INDEX IF NOT EXISTS idx_transfers_to ON transfers(to_account_id);
+CREATE INDEX IF NOT EXISTS idx_transfers_at ON transfers(transfer_at);
 """
 
 DEFAULT_CATEGORIES = [
@@ -98,10 +111,59 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_schema_if_needed(conn: sqlite3.Connection) -> None:
+    # 1. Check if bank_accounts table exists and lacks CREDIT_CARD constraint
+    cursor = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='bank_accounts'")
+    row = cursor.fetchone()
+    if row and "CREDIT_CARD" not in row["sql"]:
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.execute("ALTER TABLE bank_accounts RENAME TO bank_accounts_old;")
+        conn.execute(
+            """
+            CREATE TABLE bank_accounts (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                bank_name       TEXT NOT NULL,
+                account_number  TEXT NOT NULL,
+                account_type    TEXT NOT NULL DEFAULT 'SAVINGS' CHECK (account_type IN ('SAVINGS', 'CHECKING', 'CASH', 'WALLET', 'CREDIT_CARD')),
+                current_balance REAL NOT NULL DEFAULT 0.0,
+                created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO bank_accounts (id, bank_name, account_number, account_type, current_balance, created_at, updated_at)
+            SELECT id, bank_name, account_number, account_type, current_balance, created_at, updated_at FROM bank_accounts_old;
+            """
+        )
+        conn.execute("DROP TABLE bank_accounts_old;")
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+    # 2. Check if transfers table exists
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS transfers (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            from_account_id INTEGER NOT NULL REFERENCES bank_accounts(id) ON DELETE RESTRICT,
+            to_account_id   INTEGER NOT NULL REFERENCES bank_accounts(id) ON DELETE RESTRICT,
+            amount          REAL NOT NULL CHECK (amount > 0),
+            transfer_at     TEXT NOT NULL,
+            notes           TEXT,
+            created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_transfers_from ON transfers(from_account_id);")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_transfers_to ON transfers(to_account_id);")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_transfers_at ON transfers(transfer_at);")
+
+
 def init_db(db_path: Path | None = None) -> None:
     conn = get_connection(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        _migrate_schema_if_needed(conn)
         conn.executemany(
             "INSERT OR IGNORE INTO categories (name, type, icon) VALUES (?, ?, ?)",
             DEFAULT_CATEGORIES,

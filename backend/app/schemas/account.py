@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, Field
 
@@ -6,7 +5,7 @@ from pydantic import BaseModel, Field
 class BankAccountBase(BaseModel):
     bank_name: str = Field(..., min_length=1, max_length=100)
     account_number: str = Field(..., min_length=2, max_length=50)
-    account_type: Literal["SAVINGS", "CHECKING", "CASH", "WALLET"] = "SAVINGS"
+    account_type: Literal["SAVINGS", "CHECKING", "CASH", "WALLET", "CREDIT_CARD"] = "SAVINGS"
     current_balance: float = Field(default=0.0)
 
 
@@ -17,7 +16,7 @@ class BankAccountCreate(BankAccountBase):
 class BankAccountUpdate(BaseModel):
     bank_name: str | None = Field(default=None, min_length=1, max_length=100)
     account_number: str | None = Field(default=None, min_length=2, max_length=50)
-    account_type: Literal["SAVINGS", "CHECKING", "CASH", "WALLET"] | None = None
+    account_type: Literal["SAVINGS", "CHECKING", "CASH", "WALLET", "CREDIT_CARD"] | None = None
     current_balance: float | None = None
 
 

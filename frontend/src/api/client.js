@@ -1,8 +1,9 @@
 const API_BASE = '/api/v1'
 
 export async function apiRequest(path, options = {}) {
+  const isFormData = options.body instanceof FormData
   const headers = {
-    'Content-Type': 'application/json',
+    ...(!isFormData && { 'Content-Type': 'application/json' }),
     ...options.headers,
   }
   const config = {
@@ -31,6 +32,13 @@ export const api = {
   // Categories
   getCategories: () => apiRequest('/categories'),
   createCategory: (data) => apiRequest('/categories', { method: 'POST', body: JSON.stringify(data) }),
+  updateCategory: (id, data) => apiRequest(`/categories/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteCategory: (id) => apiRequest(`/categories/${id}`, { method: 'DELETE' }),
+
+  // Transfers
+  getTransfers: (accountId = null) => apiRequest(`/transfers${accountId ? `?account_id=${accountId}` : ''}`),
+  createTransfer: (data) => apiRequest('/transfers', { method: 'POST', body: JSON.stringify(data) }),
+  deleteTransfer: (id) => apiRequest(`/transfers/${id}`, { method: 'DELETE' }),
 
   // Persons
   getPersons: (query = '') => apiRequest(`/persons${query ? `?q=${encodeURIComponent(query)}` : ''}`),
@@ -60,5 +68,16 @@ export const api = {
       if (v !== undefined && v !== null && v !== '') query.append(k, v)
     })
     return apiRequest(`/dashboard?${query.toString()}`)
+  },
+
+  // Backup & Restore
+  downloadBackupUrl: `${API_BASE}/backup/download`,
+  restoreBackup: (file) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiRequest('/backup/restore', {
+      method: 'POST',
+      body: formData,
+    })
   },
 }

@@ -4,6 +4,8 @@ import MainDashboard from './pages/MainDashboard.jsx'
 import TransactionsPage from './pages/TransactionsPage.jsx'
 import PersonDashboard from './pages/PersonDashboard.jsx'
 import BankAccountsPage from './pages/BankAccountsPage.jsx'
+import CategoriesPage from './pages/CategoriesPage.jsx'
+import BackupRestorePage from './pages/BackupRestorePage.jsx'
 
 export default function App() {
   return (
@@ -36,7 +38,19 @@ export default function App() {
             to="/accounts"
             className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
           >
-            Bank Accounts
+            Accounts &amp; Transfers
+          </NavLink>
+          <NavLink
+            to="/categories"
+            className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+          >
+            Categories
+          </NavLink>
+          <NavLink
+            to="/backup"
+            className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+          >
+            Backup &amp; Restore
           </NavLink>
         </nav>
       </header>
@@ -47,6 +61,8 @@ export default function App() {
           <Route path="/transactions" element={<TransactionsPage />} />
           <Route path="/persons" element={<PersonDashboard />} />
           <Route path="/accounts" element={<BankAccountsPage />} />
+          <Route path="/categories" element={<CategoriesPage />} />
+          <Route path="/backup" element={<BackupRestorePage />} />
         </Routes>
       </main>
     </div>

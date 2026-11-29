@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../api/client'
+import { useCurrency } from '../context/CurrencyContext'
 
 export default function BankAccountsPage() {
+  const { currencySymbol, formatAmount } = useCurrency()
   const [accounts, setAccounts] = useState([])
   const [transfers, setTransfers] = useState([])
   const [totalBalance, setTotalBalance] = useState(0)
@@ -121,7 +123,7 @@ export default function BankAccountsPage() {
         <div>
           <h1>Bank &amp; Credit Card Profiles</h1>
           <p style={{ color: 'var(--text-muted)' }}>
-            Track savings, checking, credit cards, cash wallets, and inter-account transfers.
+            Track savings, checking, credit cards, and inter-account transfers in <strong>{currencySymbol}</strong>.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -137,7 +139,7 @@ export default function BankAccountsPage() {
       <div className="card" style={{ marginBottom: '1.5rem', background: '#eef2ff', borderColor: '#c7d2fe' }}>
         <div className="card-title">Total Liquid &amp; Credit Net Worth</div>
         <div className="card-value" style={{ color: 'var(--primary)' }}>
-          ${totalBalance.toFixed(2)}
+          {formatAmount(totalBalance)}
         </div>
       </div>
 
@@ -177,7 +179,7 @@ export default function BankAccountsPage() {
                       color: acc.current_balance < 0 ? 'var(--danger)' : 'inherit',
                     }}
                   >
-                    ${acc.current_balance.toFixed(2)}
+                    {formatAmount(acc.current_balance)}
                   </div>
                 </div>
               </div>
@@ -212,7 +214,7 @@ export default function BankAccountsPage() {
                         <td>{tr.transfer_at.substring(0, 10)}</td>
                         <td style={{ fontWeight: 600, color: 'var(--danger)' }}>{tr.from_account_name}</td>
                         <td style={{ fontWeight: 600, color: 'var(--success)' }}>{tr.to_account_name}</td>
-                        <td style={{ fontWeight: 700 }}>${tr.amount.toFixed(2)}</td>
+                        <td style={{ fontWeight: 700 }}>{formatAmount(tr.amount)}</td>
                         <td style={{ color: 'var(--text-muted)' }}>{tr.notes || '—'}</td>
                         <td>
                           <button
@@ -283,7 +285,7 @@ export default function BankAccountsPage() {
               </div>
 
               <div style={{ marginBottom: '1.25rem' }}>
-                <label className="card-title">Initial Amount / Balance ($)</label>
+                <label className="card-title">Initial Amount / Balance ({currencySymbol})</label>
                 <input
                   type="number"
                   step="0.01"
@@ -329,7 +331,7 @@ export default function BankAccountsPage() {
                   >
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.bank_name} (${a.current_balance})
+                        {a.bank_name} ({formatAmount(a.current_balance)})
                       </option>
                     ))}
                   </select>
@@ -343,7 +345,7 @@ export default function BankAccountsPage() {
                   >
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.bank_name} (${a.current_balance})
+                        {a.bank_name} ({formatAmount(a.current_balance)})
                       </option>
                     ))}
                   </select>
@@ -352,7 +354,7 @@ export default function BankAccountsPage() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
                 <div>
-                  <label className="card-title">Transfer Amount ($)</label>
+                  <label className="card-title">Transfer Amount ({currencySymbol})</label>
                   <input
                     type="number"
                     step="0.01"

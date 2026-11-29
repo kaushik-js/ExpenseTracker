@@ -1,11 +1,16 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../api/client'
+import { useCurrency } from '../context/CurrencyContext'
+import TransactionModal from '../components/TransactionModal'
 
 export default function MainDashboard() {
+  const { currencySymbol, formatAmount } = useCurrency()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [categories, setCategories] = useState([])
   const [accounts, setAccounts] = useState([])
+  const [isModalOpen, setIsModalOpen] = useState(false)
+
   const [filters, setFilters] = useState({
     granularity: 'monthly',
     type: 'ALL',
@@ -19,19 +24,23 @@ export default function MainDashboard() {
   useEffect(() => {
     Promise.all([api.getCategories(), api.getAccounts()])
       .then(([cats, accs]) => {
-        setCategories(cats)
+        setCategories(cats || [])
         setAccounts(accs.items || [])
       })
       .catch((err) => console.error(err))
   }, [])
 
-  useEffect(() => {
+  const loadDashboard = () => {
     setLoading(true)
     api
       .getDashboard(filters)
       .then((res) => setData(res))
       .catch((err) => alert(err.message))
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadDashboard()
   }, [filters])
 
   const handleFilterChange = (key, value) => {
@@ -40,7 +49,20 @@ export default function MainDashboard() {
 
   return (
     <div>
-      <h1 style={{ marginBottom: '1.25rem' }}>Financial Analytics Dashboard</h1>
+      {/* Header with Quick Add Button */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+        <div>
+          <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Financial Analytics Dashboard</h1>
+          <p style={{ color: 'var(--text-muted)' }}>Track expenditure, split balances, and account net worth.</p>
+        </div>
+        <button
+          className="btn"
+          style={{ fontSize: '1rem', padding: '0.6rem 1.25rem' }}
+          onClick={() => setIsModalOpen(true)}
+        >
+          + Add Transaction
+        </button>
+      </div>
 
       {/* Filter Bar */}
       <div className="card" style={{ marginBottom: '1.5rem' }}>
@@ -88,7 +110,7 @@ export default function MainDashboard() {
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>Bank Account</label>
+            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>Account / Card</label>
             <select
               className="select"
               value={filters.bank_account_id}
@@ -104,7 +126,7 @@ export default function MainDashboard() {
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>Split / Debt Filter</label>
+            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>Split / Debt Status</label>
             <select
               className="select"
               value={filters.debt_filter}
@@ -147,13 +169,13 @@ export default function MainDashboard() {
             <div className="card">
               <div className="card-title">Total Income</div>
               <div className="card-value" style={{ color: 'var(--success)' }}>
-                ${data.kpis.total_income.toFixed(2)}
+                {formatAmount(data.kpis.total_income)}
               </div>
             </div>
             <div className="card">
               <div className="card-title">Total Expense</div>
               <div className="card-value" style={{ color: 'var(--danger)' }}>
-                ${data.kpis.total_expense.toFixed(2)}
+                {formatAmount(data.kpis.total_expense)}
               </div>
             </div>
             <div className="card">
@@ -162,24 +184,24 @@ export default function MainDashboard() {
                 className="card-value"
                 style={{ color: data.kpis.net_cashflow >= 0 ? 'var(--success)' : 'var(--danger)' }}
               >
-                ${data.kpis.net_cashflow.toFixed(2)}
+                {formatAmount(data.kpis.net_cashflow)}
               </div>
             </div>
             <div className="card">
               <div className="card-title">Total Owed by Others</div>
               <div className="card-value" style={{ color: 'var(--primary)' }}>
-                ${data.kpis.total_owes_by_others.toFixed(2)}
+                {formatAmount(data.kpis.total_owes_by_others)}
               </div>
             </div>
             <div className="card">
               <div className="card-title">Total I Owe Others</div>
               <div className="card-value" style={{ color: 'var(--warning)' }}>
-                ${data.kpis.total_i_owe_others.toFixed(2)}
+                {formatAmount(data.kpis.total_i_owe_others)}
               </div>
             </div>
             <div className="card">
-              <div className="card-title">Total Bank Balance</div>
-              <div className="card-value">${data.kpis.total_bank_balance.toFixed(2)}</div>
+              <div className="card-title">Total Bank &amp; Card Balance</div>
+              <div className="card-value">{formatAmount(data.kpis.total_bank_balance)}</div>
             </div>
           </div>
 
@@ -206,9 +228,9 @@ export default function MainDashboard() {
                       <span style={{ fontWeight: 600 }}>{pt.period}</span>
                       <span>
                         <span style={{ color: 'var(--success)', marginRight: '1rem' }}>
-                          +${pt.income.toFixed(2)}
+                          +{formatAmount(pt.income)}
                         </span>
-                        <span style={{ color: 'var(--danger)' }}>-${pt.expense.toFixed(2)}</span>
+                        <span style={{ color: 'var(--danger)' }}>-{formatAmount(pt.expense)}</span>
                       </span>
                     </div>
                   ))}
@@ -229,7 +251,7 @@ export default function MainDashboard() {
                           <strong>{cat.category_name}</strong> ({cat.tx_count} txs)
                         </span>
                         <span>
-                          ${cat.total.toFixed(2)} ({cat.percentage}%)
+                          {formatAmount(cat.total)} ({cat.percentage}%)
                         </span>
                       </div>
                       <div style={{ height: 8, background: '#f1f5f9', borderRadius: 4, overflow: 'hidden' }}>
@@ -275,12 +297,12 @@ export default function MainDashboard() {
                       </td>
                       <td>{tx.paid_by_person_name || 'Self'}</td>
                       <td style={{ fontWeight: 600, color: tx.type === 'INCOME' ? 'var(--success)' : 'inherit' }}>
-                        {tx.type === 'INCOME' ? '+' : '-'}${tx.amount.toFixed(2)}
+                        {tx.type === 'INCOME' ? '+' : '-'}{formatAmount(tx.amount)}
                       </td>
-                      <td>${tx.my_share_amount.toFixed(2)}</td>
+                      <td>{formatAmount(tx.my_share_amount)}</td>
                       <td>
                         {tx.splits.length > 0
-                          ? tx.splits.map((s) => `${s.person_name} ($${s.share_amount})`).join(', ')
+                          ? tx.splits.map((s) => `${s.person_name} (${formatAmount(s.share_amount)})`).join(', ')
                           : 'None'}
                       </td>
                     </tr>
@@ -291,6 +313,40 @@ export default function MainDashboard() {
           </div>
         </>
       )}
+
+      {/* Floating Action Button (FAB) for fast mobile/desktop creation */}
+      <button
+        onClick={() => setIsModalOpen(true)}
+        style={{
+          position: 'fixed',
+          bottom: '2rem',
+          right: '2rem',
+          width: '56px',
+          height: '56px',
+          borderRadius: '50%',
+          background: 'var(--primary)',
+          color: '#fff',
+          border: 'none',
+          boxShadow: '0 4px 12px rgba(79, 70, 229, 0.4)',
+          fontSize: '2rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+          zIndex: 50,
+          transition: 'transform 0.2s',
+        }}
+        title="Add Transaction"
+      >
+        +
+      </button>
+
+      {/* Reusable Transaction Creation Modal */}
+      <TransactionModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onSuccess={loadDashboard}
+      />
     </div>
   )
 }

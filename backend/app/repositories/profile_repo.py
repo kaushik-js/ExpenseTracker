@@ -1,0 +1,66 @@
+import sqlite3
+from typing import Any
+
+
+def get_profile(conn: sqlite3.Connection) -> sqlite3.Row:
+    cursor = conn.execute(
+        """
+        SELECT id, name, email, phone, currency, created_at, updated_at
+        FROM user_profile
+        ORDER BY id ASC
+        LIMIT 1
+        """
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.execute(
+            """
+            INSERT INTO user_profile (id, name, email, phone, currency)
+            VALUES (1, 'User', '', '', 'INR')
+            """
+        )
+        return get_profile(conn)
+    return row
+
+
+def update_profile(
+    conn: sqlite3.Connection,
+    name: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    currency: str | None = None,
+) -> sqlite3.Row:
+    # Ensure profile row 1 exists
+    current = get_profile(conn)
+
+    fields = []
+    values: list[Any] = []
+    if name is not None:
+        fields.append("name = ?")
+        values.append(name.strip())
+    if email is not None:
+        fields.append("email = ?")
+        values.append(email.strip())
+    if phone is not None:
+        fields.append("phone = ?")
+        values.append(phone.strip())
+    if currency is not None:
+        fields.append("currency = ?")
+        values.append(currency)
+
+    if not fields:
+        return current
+
+    fields.append("updated_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))")
+    values.append(current["id"])
+
+    cursor = conn.execute(
+        f"""
+        UPDATE user_profile
+        SET {', '.join(fields)}
+        WHERE id = ?
+        RETURNING id, name, email, phone, currency, created_at, updated_at
+        """,
+        values,
+    )
+    return cursor.fetchone()

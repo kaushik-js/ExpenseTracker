@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../api/client'
+import { useCurrency } from '../context/CurrencyContext'
 
 export default function PersonDashboard() {
+  const { currencySymbol, formatAmount } = useCurrency()
   const [persons, setPersons] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedPersonId, setSelectedPersonId] = useState(null)
@@ -93,9 +95,14 @@ export default function PersonDashboard() {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-        <h1>Persons &amp; Split Tracking</h1>
+        <div>
+          <h1>Persons &amp; Split Tracking</h1>
+          <p style={{ color: 'var(--text-muted)' }}>
+            Track who owes you and whom you owe in <strong>{currencySymbol}</strong>.
+          </p>
+        </div>
         <button className="btn" onClick={() => setIsNewPersonModalOpen(true)}>
-          + Add Person
+          + Add Contact
         </button>
       </div>
 
@@ -136,12 +143,14 @@ export default function PersonDashboard() {
                     </div>
                     <div>
                       {p.status === 'OWES_ME' && (
-                        <span className="badge badge-success">Owes Me: ${net.toFixed(2)}</span>
+                        <span className="badge badge-success">Owes Me: {formatAmount(net)}</span>
                       )}
                       {p.status === 'I_OWE' && (
-                        <span className="badge badge-danger">I Owe: ${Math.abs(net).toFixed(2)}</span>
+                        <span className="badge badge-danger">I Owe: {formatAmount(Math.abs(net))}</span>
                       )}
-                      {p.status === 'SETTLED' && <span className="badge badge-neutral">Settled ($0.00)</span>}
+                      {p.status === 'SETTLED' && (
+                        <span className="badge badge-neutral">Settled ({formatAmount(0)})</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -160,7 +169,7 @@ export default function PersonDashboard() {
                   <div>
                     <h2 style={{ fontSize: '1.25rem' }}>{personDashboard.person.name}'s Dashboard</h2>
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                      Shared transactions &amp; settlements with you
+                      Shared transactions &amp; settlements
                     </p>
                   </div>
                   <div>
@@ -187,13 +196,13 @@ export default function PersonDashboard() {
                   <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: 6 }}>
                     <div className="card-title">They Owe Me</div>
                     <div style={{ fontWeight: 700, color: 'var(--success)' }}>
-                      ${personDashboard.summary.total_they_owe_me.toFixed(2)}
+                      {formatAmount(personDashboard.summary.total_they_owe_me)}
                     </div>
                   </div>
                   <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: 6 }}>
                     <div className="card-title">I Owe Them</div>
                     <div style={{ fontWeight: 700, color: 'var(--danger)' }}>
-                      ${personDashboard.summary.total_i_owe_them.toFixed(2)}
+                      {formatAmount(personDashboard.summary.total_i_owe_them)}
                     </div>
                   </div>
                   <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: 6 }}>
@@ -211,10 +220,10 @@ export default function PersonDashboard() {
                       }}
                     >
                       {personDashboard.summary.net_balance > 0
-                        ? `Owes you $${personDashboard.summary.net_balance.toFixed(2)}`
+                        ? `Owes you ${formatAmount(personDashboard.summary.net_balance)}`
                         : personDashboard.summary.net_balance < 0
-                        ? `You owe $${Math.abs(personDashboard.summary.net_balance).toFixed(2)}`
-                        : 'Settled ($0.00)'}
+                        ? `You owe ${formatAmount(Math.abs(personDashboard.summary.net_balance))}`
+                        : `Settled (${formatAmount(0)})`}
                     </div>
                   </div>
                 </div>
@@ -231,7 +240,7 @@ export default function PersonDashboard() {
                         <th>Type</th>
                         <th>Description</th>
                         <th>Total</th>
-                        <th>Their Share / Amount</th>
+                        <th>Their Share / Settle</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -255,11 +264,11 @@ export default function PersonDashboard() {
                               </span>
                             </td>
                             <td>{entry.description}</td>
-                            <td>${entry.total_amount.toFixed(2)}</td>
+                            <td>{formatAmount(entry.total_amount)}</td>
                             <td style={{ fontWeight: 600 }}>
                               {entry.entry_type === 'TRANSACTION'
-                                ? `$${entry.person_share.toFixed(2)}`
-                                : `$${entry.settlement_amount.toFixed(2)}`}
+                                ? formatAmount(entry.person_share)
+                                : formatAmount(entry.settlement_amount)}
                             </td>
                           </tr>
                         ))
@@ -271,7 +280,7 @@ export default function PersonDashboard() {
             </div>
           ) : (
             <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-              Select a person from the list to view their detailed transaction ledger and settlements.
+              Select a contact from the list to view their detailed transaction ledger and settlements.
             </div>
           )}
         </div>
@@ -282,7 +291,7 @@ export default function PersonDashboard() {
         <div className="modal-overlay">
           <div className="modal-box">
             <div className="modal-header">
-              <h2 className="modal-title">Add Person Contact</h2>
+              <h2 className="modal-title">Add Contact</h2>
               <button className="close-btn" onClick={() => setIsNewPersonModalOpen(false)}>
                 &times;
               </button>
@@ -330,7 +339,7 @@ export default function PersonDashboard() {
                   Cancel
                 </button>
                 <button type="submit" className="btn">
-                  Save Person
+                  Save Contact
                 </button>
               </div>
             </form>
@@ -353,12 +362,12 @@ export default function PersonDashboard() {
             <form onSubmit={handleSettleSubmit}>
               <p style={{ marginBottom: '1rem', color: 'var(--text-muted)' }}>
                 Max settlement allowed is the current owing amount:{' '}
-                <strong>${Math.abs(personDashboard?.summary?.net_balance || 0).toFixed(2)}</strong>.
+                <strong>{formatAmount(Math.abs(personDashboard?.summary?.net_balance || 0))}</strong>.
               </p>
 
               {settleMode === 'CUSTOM' && (
                 <div style={{ marginBottom: '0.75rem' }}>
-                  <label className="card-title">Settlement Amount ($)</label>
+                  <label className="card-title">Settlement Amount ({currencySymbol})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -372,7 +381,7 @@ export default function PersonDashboard() {
               )}
 
               <div style={{ marginBottom: '0.75rem' }}>
-                <label className="card-title">Deposit / Withdraw Bank Account (Optional)</label>
+                <label className="card-title">Deposit / Withdraw Account (Optional)</label>
                 <select
                   className="select"
                   value={settleBankId}
@@ -381,7 +390,7 @@ export default function PersonDashboard() {
                   <option value="">No bank update</option>
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.bank_name} (${a.current_balance})
+                      {a.bank_name} ({formatAmount(a.current_balance)})
                     </option>
                   ))}
                 </select>
@@ -392,7 +401,7 @@ export default function PersonDashboard() {
                 <input
                   type="text"
                   className="input"
-                  placeholder="e.g., UPI transfer / Cash"
+                  placeholder="e.g., UPI transfer / Cash / GPay"
                   value={settleNote}
                   onChange={(e) => setSettleNote(e.target.value)}
                 />

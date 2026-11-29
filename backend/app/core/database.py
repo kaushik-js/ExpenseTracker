@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS transfers (
 CREATE INDEX IF NOT EXISTS idx_transfers_from ON transfers(from_account_id);
 CREATE INDEX IF NOT EXISTS idx_transfers_to ON transfers(to_account_id);
 CREATE INDEX IF NOT EXISTS idx_transfers_at ON transfers(transfer_at);
+
+CREATE TABLE IF NOT EXISTS user_profile (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL DEFAULT 'User',
+    email       TEXT DEFAULT '',
+    phone       TEXT DEFAULT '',
+    currency    TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('USD', 'INR')),
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
 """
 
 DEFAULT_CATEGORIES = [
@@ -158,6 +168,27 @@ def _migrate_schema_if_needed(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_transfers_to ON transfers(to_account_id);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_transfers_at ON transfers(transfer_at);")
 
+    # 3. Check if user_profile table exists
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_profile (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL DEFAULT 'User',
+            email       TEXT DEFAULT '',
+            phone       TEXT DEFAULT '',
+            currency    TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('USD', 'INR')),
+            created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        );
+        """
+    )
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO user_profile (id, name, email, phone, currency)
+        VALUES (1, 'User', '', '', 'INR')
+        """
+    )
+
 
 def init_db(db_path: Path | None = None) -> None:
     conn = get_connection(db_path)
@@ -167,6 +198,12 @@ def init_db(db_path: Path | None = None) -> None:
         conn.executemany(
             "INSERT OR IGNORE INTO categories (name, type, icon) VALUES (?, ?, ?)",
             DEFAULT_CATEGORIES,
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO user_profile (id, name, email, phone, currency)
+            VALUES (1, 'User', '', '', 'INR')
+            """
         )
         conn.commit()
     finally:

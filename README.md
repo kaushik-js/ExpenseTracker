@@ -15,6 +15,8 @@ A full-stack Expense Tracker web application built with **React.js (Vite)**, **P
 
 ## Features
 
+- **User Profile & Currency Preference:** Manage user profile with dynamic currency preference toggling between **Dollar ($)** and **Rupees (₹)**, automatically updating all dashboards, ledgers, and transactions.
+- **Home Quick-Add Button:** Convenient `+ Add Transaction` buttons directly on the home page (both in header and fixed floating button) for 1-click transaction entry.
 - **Transactions CRUD:** Track income and expenses with date/time, description, category, and optional bank account.
 - **Split Expenses & Person Tracking:** Save contacts, split transactions with multiple people, and track who paid (`Self` vs. another person).
 - **Person Search & Dashboard:** Search any person by name to view a dedicated ledger of shared transactions, how much they owe you, how much you owe them, and net balance.

@@ -23,6 +23,10 @@ export async function apiRequest(path, options = {}) {
 }
 
 export const api = {
+  // User Profile & Preferences
+  getProfile: () => apiRequest('/profile'),
+  updateProfile: (data) => apiRequest('/profile', { method: 'PATCH', body: JSON.stringify(data) }),
+
   // Accounts
   getAccounts: () => apiRequest('/accounts'),
   createAccount: (data) => apiRequest('/accounts', { method: 'POST', body: JSON.stringify(data) }),

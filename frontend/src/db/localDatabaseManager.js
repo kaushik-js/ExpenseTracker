@@ -202,7 +202,6 @@ export class LocalDatabaseManager {
       deviceId: meta.deviceId,
       byteSize: this._dbByteLength,
       legacyImported: this._legacyImported,
-      syncConfig: meta.syncConfig || null,
     }
   }
 }

@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { api } from '../api/client'
 import { localDb } from '../db/localDatabaseManager'
-import { syncManager } from '../db/syncManager'
 
 const CurrencyContext = createContext({
   profile: null,
@@ -13,7 +12,6 @@ const CurrencyContext = createContext({
   reloadProfile: async () => {},
   refreshStorageStats: async () => {},
   storageStats: null,
-  syncState: { linked: false, status: 'local', version: 0 },
   dbRevision: 0,
   loading: true,
 })
@@ -21,7 +19,6 @@ const CurrencyContext = createContext({
 export function CurrencyProvider({ children }) {
   const [profile, setProfile] = useState(null)
   const [storageStats, setStorageStats] = useState(null)
-  const [syncState, setSyncState] = useState(() => syncManager.getState())
   const [dbRevision, setDbRevision] = useState(0)
   const [loading, setLoading] = useState(true)
 
@@ -48,36 +45,13 @@ export function CurrencyProvider({ children }) {
 
   useEffect(() => {
     let mounted = true
-    const unsubSync = syncManager.subscribe((st) => {
-      if (mounted) setSyncState(st)
-    })
-    const unsubRemote = syncManager.onRemoteDataApplied(() => {
-      if (!mounted) return
-      setDbRevision((r) => r + 1)
-      loadProfile()
-    })
     const unsubMutate = localDb.onMutation(() => {
       if (mounted) refreshStorageStats()
     })
-
-    ;(async () => {
-      await loadProfile()
-      await syncManager.init()
-    })()
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncManager.syncIfRemoteNewer().catch(() => {})
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
-
+    loadProfile()
     return () => {
       mounted = false
-      unsubSync()
-      unsubRemote()
       unsubMutate()
-      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [loadProfile, refreshStorageStats])
 
@@ -113,7 +87,6 @@ export function CurrencyProvider({ children }) {
         reloadProfile: loadProfile,
         refreshStorageStats,
         storageStats,
-        syncState,
         dbRevision,
         loading,
       }}

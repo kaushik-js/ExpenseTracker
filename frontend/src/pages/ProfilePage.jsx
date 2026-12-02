@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import DeviceSyncPanel from '../components/DeviceSyncPanel'
 import { useCurrency } from '../context/CurrencyContext'
 
 export default function ProfilePage() {
@@ -225,11 +224,6 @@ export default function ProfilePage() {
             </button>
           </div>
         </form>
-      </div>
-
-      {/* Local Storage & Device Sync */}
-      <div style={{ marginBottom: '1.5rem' }}>
-        <DeviceSyncPanel compact />
       </div>
 
       {/* Danger Zone: Delete Account */}

@@ -2,8 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import initSqlJs from 'sql.js'
 import { LocalDatabaseManager } from '../src/db/localDatabaseManager.js'
-import { decryptBytes, deriveSyncCredentials, encryptBytes, generateLinkCode } from '../src/db/syncCrypto.js'
-import { SyncManager } from '../src/db/syncManager.js'
 import { createAccount, createTransfer, listAccounts } from '../src/db/services/accountTransferService.js'
 import { emptyBin, listBin, restoreBinItem } from '../src/db/services/binBackupService.js'
 import { createCategory, deleteCategory, getAllCategories } from '../src/db/services/categoryService.js'
@@ -26,7 +24,6 @@ function createMemoryStorage(initialDeviceId = 'dev-test') {
   let dbBytes = null
   let meta = {
     deviceId: initialDeviceId,
-    syncConfig: null,
     legacyChecked: false,
     updatedAt: new Date().toISOString(),
   }
@@ -233,84 +230,4 @@ test('first new browser claims legacy server DB while second browser stays isola
   const p2 = await secondClient.query((c) => getProfile(c))
   assert.equal(p2.name, 'User')
   assert.equal((await secondClient.getStorageStats()).legacyImported, false)
-})
-
-test('end-to-end encrypted link code sync transfers local SQLite DB between two devices', async () => {
-  const code = generateLinkCode()
-  const creds = await deriveSyncCredentials(code)
-  const enc = await encryptBytes(creds.aesKey, new Uint8Array([1, 2, 3, 4]))
-  const dec = await decryptBytes(creds.aesKey, enc.ciphertext_b64, enc.iv_b64)
-  assert.deepEqual(Array.from(dec), [1, 2, 3, 4])
-
-  // Simulated relay server
-  const relay = new Map()
-  const relayFetch = async (url, opts = {}) => {
-    const metaMatch = url.match(/^\/api\/v1\/sync\/([0-9a-f]{64})\/meta$/)
-    if (metaMatch) {
-      const slot = relay.get(metaMatch[1])
-      return new Response(
-        JSON.stringify(slot ? { exists: true, version: slot.version, updated_at: slot.updated_at } : { exists: false, version: 0 }),
-        { status: 200 }
-      )
-    }
-    const chMatch = url.match(/^\/api\/v1\/sync\/([0-9a-f]{64})$/)
-    if (chMatch) {
-      const cid = chMatch[1]
-      if (!opts.method || opts.method === 'GET') {
-        const slot = relay.get(cid)
-        if (!slot) return new Response(JSON.stringify({ detail: 'Not found' }), { status: 404 })
-        return new Response(JSON.stringify({ channel_id: cid, ...slot }), { status: 200 })
-      }
-      if (opts.method === 'PUT') {
-        const body = JSON.parse(opts.body)
-        const existing = relay.get(cid)
-        if (!existing) {
-          relay.set(cid, {
-            version: 1,
-            ciphertext_b64: body.ciphertext_b64,
-            iv_b64: body.iv_b64,
-            owner_token_hash: body.owner_token_hash,
-            updated_at: new Date().toISOString(),
-          })
-          return new Response(JSON.stringify({ status: 'synced', version: 1, updated_at: relay.get(cid).updated_at }), {
-            status: 200,
-          })
-        }
-        const nextV = existing.version + 1
-        relay.set(cid, { ...existing, version: nextV, ciphertext_b64: body.ciphertext_b64, iv_b64: body.iv_b64 })
-        return new Response(JSON.stringify({ status: 'synced', version: nextV, updated_at: existing.updated_at }), {
-          status: 200,
-        })
-      }
-    }
-    return new Response('{}', { status: 404 })
-  }
-
-  const { mgr: phoneDb, storage: phoneStorage } = await createTestManager(createMemoryStorage('phone'))
-  const { mgr: laptopDb, storage: laptopStorage } = await createTestManager(createMemoryStorage('laptop'))
-
-  await laptopDb.mutate((c) => updateProfile(c, { name: 'Laptop Synced', currency: 'USD' }))
-  await laptopDb.mutate((c) =>
-    createAccount(c, { bank_name: 'Synced Bank', account_number: '9988', account_type: 'SAVINGS', current_balance: 250 })
-  )
-
-  const syncLaptop = new SyncManager({ dbManager: laptopDb, storage: laptopStorage, fetcher: relayFetch })
-  const syncPhone = new SyncManager({ dbManager: phoneDb, storage: phoneStorage, fetcher: relayFetch })
-  await syncLaptop.init()
-  await syncPhone.init()
-
-  const created = await syncLaptop.createNewSyncChannel()
-  assert.equal(created.linked, true)
-  assert.equal(created.version, 1)
-
-  // Server never holds plaintext SQLite header
-  const storedCipher = relay.get(created.channelId).ciphertext_b64
-  assert.equal(Buffer.from(storedCipher, 'base64').toString('utf8').includes('SQLite format 3'), false)
-
-  // Phone joins with Link Code and receives exact laptop DB
-  await syncPhone.joinExistingSyncChannel(created.linkCode)
-  const phoneProfile = await phoneDb.query((c) => getProfile(c))
-  assert.equal(phoneProfile.name, 'Laptop Synced')
-  assert.equal(phoneProfile.currency, 'USD')
-  assert.equal((await phoneDb.query((c) => listAccounts(c))).items[0].bank_name, 'Synced Bank')
 })

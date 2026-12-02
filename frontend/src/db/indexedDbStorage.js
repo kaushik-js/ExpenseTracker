@@ -109,7 +109,6 @@ export async function loadDeviceMeta() {
   }
   const created = {
     deviceId: generateDeviceId(),
-    syncConfig: null,
     legacyChecked: false,
     updatedAt: new Date().toISOString(),
   }

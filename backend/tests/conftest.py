@@ -3,7 +3,7 @@ import tempfile
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.database import get_connection, get_db, get_sync_connection, get_sync_db, init_db, init_sync_db
+from app.core.database import get_connection, get_db, get_meta_connection, get_meta_db, init_db, init_meta_db
 from app.main import app
 
 
@@ -23,12 +23,12 @@ def test_db():
 
 
 @pytest.fixture
-def test_sync_db():
-    fd, path = tempfile.mkstemp(suffix="_sync.db")
+def test_meta_db():
+    fd, path = tempfile.mkstemp(suffix="_meta.db")
     os.close(fd)
     from pathlib import Path
 
-    init_sync_db(Path(path))
+    init_meta_db(Path(path))
 
     yield Path(path)
 
@@ -40,7 +40,7 @@ def test_sync_db():
 
 
 @pytest.fixture
-def client(test_db, test_sync_db):
+def client(test_db, test_meta_db):
     def override_get_db():
         conn = get_connection(test_db)
         try:
@@ -48,15 +48,15 @@ def client(test_db, test_sync_db):
         finally:
             conn.close()
 
-    def override_get_sync_db():
-        conn = get_sync_connection(test_sync_db)
+    def override_get_meta_db():
+        conn = get_meta_connection(test_meta_db)
         try:
             yield conn
         finally:
             conn.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_sync_db] = override_get_sync_db
+    app.dependency_overrides[get_meta_db] = override_get_meta_db
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

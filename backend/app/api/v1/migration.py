@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 from fastapi import APIRouter, Depends, Response
 
-from app.core.database import DEFAULT_CATEGORIES, get_db, get_sync_db
+from app.core.database import DEFAULT_CATEGORIES, get_db, get_meta_db
 from app.core.exceptions import AppError
 
 router = APIRouter(prefix="/migration", tags=["Client Migration"])
@@ -73,10 +73,10 @@ def _mark_legacy_claimed(sync_conn: sqlite3.Connection) -> None:
 @router.get("/legacy-status")
 def get_legacy_status(
     conn: sqlite3.Connection = Depends(get_db),
-    sync_conn: sqlite3.Connection = Depends(get_sync_db),
+    meta_conn: sqlite3.Connection = Depends(get_meta_db),
 ):
     summary = _inspect_legacy_summary(conn)
-    claimed = _is_legacy_claimed(sync_conn)
+    claimed = _is_legacy_claimed(meta_conn)
     return {
         "has_legacy_data": bool(summary["has_data"]),
         "claimed": claimed,
@@ -93,13 +93,13 @@ def get_legacy_status(
 @router.post("/claim-legacy")
 def claim_legacy_db(
     conn: sqlite3.Connection = Depends(get_db),
-    sync_conn: sqlite3.Connection = Depends(get_sync_db),
+    meta_conn: sqlite3.Connection = Depends(get_meta_db),
 ):
     """Exports the existing server SQLite database once to bootstrap the first client device."""
-    if _is_legacy_claimed(sync_conn):
+    if _is_legacy_claimed(meta_conn):
         raise AppError(
             "LEGACY_ALREADY_CLAIMED",
-            "Existing server data was already imported into a client workspace. Use a Sync Link Code or Backup & Restore to copy data to another device.",
+            "Existing server data was already imported into a client workspace. Use Download Backup (.db) and Restore on another device instead.",
             409,
         )
 
@@ -123,7 +123,7 @@ def claim_legacy_db(
         with open(temp_path, "rb") as f:
             db_bytes = f.read()
 
-        _mark_legacy_claimed(sync_conn)
+        _mark_legacy_claimed(meta_conn)
         return Response(
             content=db_bytes,
             media_type="application/vnd.sqlite3",
@@ -138,6 +138,6 @@ def claim_legacy_db(
 
 
 @router.post("/dismiss")
-def dismiss_legacy_claim(sync_conn: sqlite3.Connection = Depends(get_sync_db)):
-    _mark_legacy_claimed(sync_conn)
+def dismiss_legacy_claim(meta_conn: sqlite3.Connection = Depends(get_meta_db)):
+    _mark_legacy_claimed(meta_conn)
     return {"status": "dismissed"}

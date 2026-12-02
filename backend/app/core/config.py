@@ -14,12 +14,12 @@ class Settings:
     )
     DB_PATH: Path = Path(os.environ.get("DB_PATH", str(DEFAULT_DB)))
 
-    DEFAULT_SYNC_DB = (
-        Path("/data/sync_relay.db")
+    DEFAULT_META_DB = (
+        Path("/data/migration_meta.db")
         if Path("/data").exists() and os.access("/data", os.W_OK)
-        else BASE_DIR / "sync_relay.db"
+        else BASE_DIR / "migration_meta.db"
     )
-    SYNC_DB_PATH: Path = Path(os.environ.get("SYNC_DB_PATH", str(DEFAULT_SYNC_DB)))
+    META_DB_PATH: Path = Path(os.environ.get("META_DB_PATH", str(DEFAULT_META_DB)))
 
     CORS_ORIGINS: list[str] = [
         "http://localhost:5173",

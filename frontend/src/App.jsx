@@ -11,7 +11,7 @@ import ProfilePage from './pages/ProfilePage.jsx'
 import RecycleBinPage from './pages/RecycleBinPage.jsx'
 
 function AppNavigation() {
-  const { profile, currencySymbol, syncState } = useCurrency()
+  const { profile, currencySymbol } = useCurrency()
   const [menuOpen, setMenuOpen] = useState(false)
 
   const closeMenu = () => setMenuOpen(false)
@@ -23,15 +23,6 @@ function AppNavigation() {
           ExpenseTracker
         </NavLink>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <NavLink
-            to="/backup"
-            onClick={closeMenu}
-            className="mobile-only badge badge-neutral"
-            style={{ textDecoration: 'none', padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
-            title={syncState.linked ? `Synced (v${syncState.version})` : 'Local Browser DB'}
-          >
-            {syncState.linked ? '☁️ Synced' : '🔒 Local'}
-          </NavLink>
           <NavLink
             to="/profile"
             onClick={closeMenu}
@@ -100,15 +91,8 @@ function AppNavigation() {
           to="/backup"
           onClick={closeMenu}
           className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
         >
-          <span>Backup &amp; Sync</span>
-          <span
-            className={`badge ${syncState.linked ? 'badge-success' : 'badge-neutral'}`}
-            style={{ fontSize: '0.7rem', padding: '0.08rem 0.35rem' }}
-          >
-            {syncState.linked ? '☁️' : '🔒'}
-          </span>
+          Backup &amp; Restore
         </NavLink>
         <NavLink
           to="/profile"
@@ -127,7 +111,7 @@ function AppNavigation() {
 }
 
 function AppContent() {
-  const { dbRevision, storageStats, syncState } = useCurrency()
+  const { dbRevision, storageStats } = useCurrency()
   const [bannerDismissed, setBannerDismissed] = useState(false)
 
   return (
@@ -149,32 +133,15 @@ function AppContent() {
             }}
           >
             <span style={{ fontSize: '0.9rem' }}>
-              Your existing data was imported into this device&apos;s private local SQLite database. Want to sync it to another device? Visit{' '}
+              Your existing data was imported into this device&apos;s private local SQLite database. Use{' '}
               <NavLink to="/backup" style={{ color: '#065f46', fontWeight: 700 }}>
-                Backup &amp; Sync
-              </NavLink>
-              .
+                Backup &amp; Restore
+              </NavLink>{' '}
+              anytime to transfer a <code>.db</code> copy to another device.
             </span>
             <button type="button" className="close-btn" onClick={() => setBannerDismissed(true)}>
               &times;
             </button>
-          </div>
-        )}
-        {syncState.status === 'conflict' && (
-          <div
-            className="card"
-            style={{
-              marginBottom: '1rem',
-              background: '#fef2f2',
-              borderColor: '#fca5a5',
-              color: '#991b1b',
-              fontSize: '0.9rem',
-            }}
-          >
-            Sync conflict detected: {syncState.error}{' '}
-            <NavLink to="/backup" style={{ color: '#991b1b', fontWeight: 700 }}>
-              Resolve in Backup &amp; Sync
-            </NavLink>
           </div>
         )}
         <Routes key={dbRevision}>

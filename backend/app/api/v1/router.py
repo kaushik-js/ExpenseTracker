@@ -9,7 +9,6 @@ from app.api.v1.migration import router as migration_router
 from app.api.v1.persons import router as persons_router
 from app.api.v1.profile import router as profile_router
 from app.api.v1.settlements import router as settlements_router
-from app.api.v1.sync import router as sync_router
 from app.api.v1.transactions import router as transactions_router
 from app.api.v1.transfers import router as transfers_router
 
@@ -26,4 +25,3 @@ api_router.include_router(bin_router)
 api_router.include_router(backup_router)
 api_router.include_router(dashboard_router)
 api_router.include_router(migration_router)
-api_router.include_router(sync_router)

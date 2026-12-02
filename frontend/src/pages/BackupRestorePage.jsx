@@ -1,10 +1,16 @@
 import React, { useState } from 'react'
 import { api } from '../api/client'
-import DeviceSyncPanel from '../components/DeviceSyncPanel'
 import { useCurrency } from '../context/CurrencyContext'
 
+function formatBytes(bytes) {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${kb.toFixed(1)} KB`
+  return `${(kb / 1024).toFixed(2)} MB`
+}
+
 export default function BackupRestorePage() {
-  const { refreshStorageStats } = useCurrency()
+  const { storageStats, refreshStorageStats } = useCurrency()
   const [selectedFile, setSelectedFile] = useState(null)
   const [isDownloading, setIsDownloading] = useState(false)
   const [isRestoring, setIsRestoring] = useState(false)
@@ -71,12 +77,15 @@ export default function BackupRestorePage() {
 
   return (
     <div>
-      <h1 style={{ marginBottom: '1.25rem' }}>Data Backup, Local Storage &amp; Sync</h1>
+      <h1 style={{ marginBottom: '0.5rem' }}>Data Backup &amp; Restore</h1>
+      <p style={{ color: 'var(--text-muted)', marginBottom: '1.25rem', fontSize: '0.92rem' }}>
+        Your SQLite <code>.db</code> is stored privately inside this browser&apos;s local storage ({formatBytes(storageStats?.byteSize)}). Each browser &amp; device has its own isolated local database—export a <code>.db</code> backup anytime to move or keep a copy.
+      </p>
 
       <div className="grid grid-2">
         {/* Backup Card */}
         <div className="card">
-          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Download Local SQLite Backup</h2>
+          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Download SQLite Backup</h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
             Exports your browser&apos;s local SQLite <code>.db</code> file containing all your transactions, split
             ledgers, categories, and bank profiles.
@@ -93,7 +102,7 @@ export default function BackupRestorePage() {
 
         {/* Restore Card */}
         <div className="card">
-          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Restore Into Local Database</h2>
+          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Restore From Backup</h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
             Upload a valid <code>.db</code>, <code>.sqlite</code>, or <code>.sqlite3</code> backup file to replace the
             local database stored on this browser.
@@ -150,8 +159,6 @@ export default function BackupRestorePage() {
           )}
         </div>
       </div>
-
-      <DeviceSyncPanel />
     </div>
   )
 }

@@ -152,18 +152,18 @@ def get_person_balance_breakdown(conn: sqlite3.Connection, person_id: int) -> di
     )
     they_owe_me = float(cursor1.fetchone()["total"])
 
-    # 2. Total I owe them (Person paid, my share is my_share_amount, active transaction)
+    # 2. Total I owe them (Expense where Person paid, my share is my_share_amount, active transaction)
     cursor2 = conn.execute(
         """
         SELECT ROUND(COALESCE(SUM(t.my_share_amount), 0.0), 2) AS total
         FROM transactions t
-        WHERE t.deleted_at IS NULL AND t.paid_by_person_id = ?
+        WHERE t.deleted_at IS NULL AND t.type = 'EXPENSE' AND t.paid_by_person_id = ?
         """,
         (person_id,),
     )
     i_owe_them = float(cursor2.fetchone()["total"])
 
-    # 3. Settled by them (Received from person, active settlement)
+    # 3. Settled by them (Direct settlements RECEIVED_FROM_PERSON + INCOME transactions paid by this person)
     cursor3 = conn.execute(
         """
         SELECT ROUND(COALESCE(SUM(amount), 0.0), 2) AS total
@@ -172,7 +172,18 @@ def get_person_balance_breakdown(conn: sqlite3.Connection, person_id: int) -> di
         """,
         (person_id,),
     )
-    settled_by_them = float(cursor3.fetchone()["total"])
+    direct_settled_by_them = float(cursor3.fetchone()["total"])
+
+    cursor3_income = conn.execute(
+        """
+        SELECT ROUND(COALESCE(SUM(t.amount), 0.0), 2) AS total
+        FROM transactions t
+        WHERE t.deleted_at IS NULL AND t.type = 'INCOME' AND t.paid_by_person_id = ?
+        """,
+        (person_id,),
+    )
+    income_settled_by_them = float(cursor3_income.fetchone()["total"])
+    settled_by_them = round(direct_settled_by_them + income_settled_by_them, 2)
 
     # 4. Settled by me (Paid to person, active settlement)
     cursor4 = conn.execute(

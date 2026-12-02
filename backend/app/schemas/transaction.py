@@ -55,14 +55,14 @@ class TransactionCreate(TransactionBase):
             )
 
         if self.paid_by_person_id is not None:
-            if self.type != "EXPENSE":
-                raise ValueError(
-                    "An INCOME transaction cannot be marked as paid by another contact. Please select 'Self (I paid)' or switch Type to 'EXPENSE'."
-                )
             if self.paid_by_person_id in person_ids:
                 raise ValueError(
                     "The contact selected in 'Paid By' cannot also appear in 'Splits' as owing a share."
                 )
+        if self.type == "INCOME" and len(self.splits) > 0:
+            raise ValueError(
+                "Splits are only supported for EXPENSE transactions. Leave Splits empty for INCOME."
+            )
 
         return self
 

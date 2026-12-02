@@ -1,25 +1,24 @@
 def test_validation_error_messages_are_specific(client):
     p = client.post("/api/v1/persons", json={"name": "Mohan"}).json()
 
-    # 1. INCOME paid by another person -> specific explanation in error.message
+    # 1. INCOME with splits -> specific explanation in error.message
     res = client.post(
         "/api/v1/transactions",
         json={
             "type": "INCOME",
             "amount": 150.0,
-            "my_share_amount": 150.0,
-            "description": "Mohan tickets",
+            "my_share_amount": 100.0,
+            "description": "Invalid split income",
             "transaction_at": "2026-12-02T18:56:00Z",
             "category_id": 1,
-            "paid_by_person_id": p["id"],
-            "splits": [],
+            "splits": [{"person_id": p["id"], "share_amount": 50.0}],
         },
     )
     assert res.status_code == 422
     body = res.json()
     assert "error" in body
     assert body["error"]["code"] == "VALIDATION_ERROR"
-    assert "INCOME transaction cannot be marked as paid by another contact" in body["error"]["message"]
+    assert "Splits are only supported for EXPENSE transactions" in body["error"]["message"]
 
     # 2. Field-level validation error (amount <= 0) -> uses human field label
     res_amt = client.post(

@@ -49,8 +49,12 @@ class TransactionService:
         paid_by_person_id: int | None,
         is_reversal: bool = False,
     ) -> None:
-        """Synchronizes bank account balance if transaction was funded by SELF."""
-        if not bank_account_id or paid_by_person_id is not None:
+        """Synchronizes bank account balance for Self-paid expenses and all incomes."""
+        if not bank_account_id:
+            return
+        # When another person pays an EXPENSE, Self's bank account is not debited.
+        # For INCOME (including repayments from a person), Self's bank account IS credited.
+        if tx_type == "EXPENSE" and paid_by_person_id is not None:
             return
 
         multiplier = -1.0 if is_reversal else 1.0
@@ -212,16 +216,16 @@ class TransactionService:
                             400,
                         )
                 else:
-                    if new_type != "EXPENSE":
-                        raise AppError(
-                            "INVALID_SPLITS",
-                            "An INCOME transaction cannot be marked as paid by another contact. Please select 'Self (I paid)' or switch Type to 'EXPENSE'.",
-                            400,
-                        )
                     if new_paid_by in split_pids:
                         raise AppError(
                             "INVALID_SPLITS",
                             "The contact selected in 'Paid By' cannot also appear in 'Splits' as owing a share.",
+                            400,
+                        )
+                    if new_type == "INCOME" and len(split_pids) > 0:
+                        raise AppError(
+                            "INVALID_SPLITS",
+                            "Splits are only supported for EXPENSE transactions. Leave Splits empty for INCOME.",
                             400,
                         )
                     if round(new_my_share + split_total, 2) > new_amount + 0.01:

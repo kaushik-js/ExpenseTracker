@@ -140,28 +140,42 @@ class PersonService:
                 )
             )
 
-        # Case B: Person paid for transaction
+        # Case B: Person paid for transaction (EXPENSE I owe them, or INCOME repayment received from them)
         tx_cursor2 = conn.execute(
             """
-            SELECT t.id, t.transaction_at, t.description, t.amount, t.my_share_amount
+            SELECT t.id, t.type, t.transaction_at, t.description, t.amount, t.my_share_amount
             FROM transactions t
             WHERE t.deleted_at IS NULL AND t.paid_by_person_id = ?
             """,
             (person_id,),
         )
         for r in tx_cursor2.fetchall():
-            ledger_entries.append(
-                PersonLedgerEntry(
-                    entry_type="TRANSACTION",
-                    id=r["id"],
-                    timestamp=r["transaction_at"],
-                    description=r["description"],
-                    total_amount=float(r["amount"]),
-                    paid_by=person["name"],
-                    person_share=round(float(r["amount"]) - float(r["my_share_amount"]), 2),
-                    my_share=float(r["my_share_amount"]),
+            if r["type"] == "INCOME":
+                ledger_entries.append(
+                    PersonLedgerEntry(
+                        entry_type="TRANSACTION",
+                        id=r["id"],
+                        timestamp=r["transaction_at"],
+                        description=f"{r['description']} (Payment Received)",
+                        total_amount=float(r["amount"]),
+                        paid_by=person["name"],
+                        person_share=float(r["amount"]),
+                        my_share=0.0,
+                    )
                 )
-            )
+            else:
+                ledger_entries.append(
+                    PersonLedgerEntry(
+                        entry_type="TRANSACTION",
+                        id=r["id"],
+                        timestamp=r["transaction_at"],
+                        description=r["description"],
+                        total_amount=float(r["amount"]),
+                        paid_by=person["name"],
+                        person_share=round(float(r["amount"]) - float(r["my_share_amount"]), 2),
+                        my_share=float(r["my_share_amount"]),
+                    )
+                )
 
         # 2. Settlements for this person
         settlements = settlement_repo.list_settlements(conn, person_id=person_id)

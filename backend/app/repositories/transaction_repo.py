@@ -190,7 +190,7 @@ def build_transaction_where_clause(
             )"""
         )
     elif debt_filter == "I_OWES":
-        conditions.append("(t.paid_by_person_id IS NOT NULL AND t.my_share_amount > 0)")
+        conditions.append("(t.type = 'EXPENSE' AND t.paid_by_person_id IS NOT NULL AND t.my_share_amount > 0)")
 
     if start_date:
         conditions.append("t.transaction_at >= ?")

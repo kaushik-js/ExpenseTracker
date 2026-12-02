@@ -207,3 +207,72 @@ def test_transaction_clear_fields_on_update_and_column_filter_sort(client):
     f_date = client.get("/api/v1/transactions?date_query=2026-11-14").json()
     assert len(f_date["items"]) == 1
     assert f_date["items"][0]["description"] == "Gamma Bonus"
+
+
+def test_income_paid_by_person_settles_owed_balance(client):
+    sbi = client.post(
+        "/api/v1/accounts",
+        json={"bank_name": "SBI", "account_number": "S100", "current_balance": 5000.00},
+    ).json()
+    mohan = client.post("/api/v1/persons", json={"name": "Mohan"}).json()
+
+    # 1. Self pays 300 for Movie, Mohan's split is 150 -> Mohan owes me 150
+    exp = client.post(
+        "/api/v1/transactions",
+        json={
+            "type": "EXPENSE",
+            "amount": 300.00,
+            "my_share_amount": 150.00,
+            "description": "Movie",
+            "transaction_at": "2026-12-01T18:00:00Z",
+            "category_id": 6,
+            "bank_account_id": sbi["id"],
+            "splits": [{"person_id": mohan["id"], "share_amount": 150.00}],
+        },
+    )
+    assert exp.status_code == 201
+    assert client.get(f"/api/v1/accounts/{sbi['id']}").json()["current_balance"] == 4700.00
+    assert client.get(f"/api/v1/persons/{mohan['id']}/dashboard").json()["summary"]["net_balance"] == 150.00
+
+    # 2. Mohan sends 150 -> add INCOME transaction with paid_by_person_id = Mohan
+    inc = client.post(
+        "/api/v1/transactions",
+        json={
+            "type": "INCOME",
+            "amount": 150.00,
+            "my_share_amount": 150.00,
+            "description": "Mohan tickets",
+            "transaction_at": "2026-12-02T18:56:00Z",
+            "category_id": 6,
+            "bank_account_id": sbi["id"],
+            "paid_by_person_id": mohan["id"],
+            "splits": [],
+        },
+    )
+    assert inc.status_code == 201
+    inc_id = inc.json()["id"]
+
+    # Bank receives +150 -> 4850.00
+    assert client.get(f"/api/v1/accounts/{sbi['id']}").json()["current_balance"] == 4850.00
+
+    # Mohan's owed balance is now settled (150 - 150 = 0)
+    m_dash = client.get(f"/api/v1/persons/{mohan['id']}/dashboard").json()
+    assert m_dash["summary"]["total_they_owe_me"] == 150.00
+    assert m_dash["summary"]["total_settled_by_them"] == 150.00
+    assert m_dash["summary"]["total_i_owe_them"] == 0.00
+    assert m_dash["summary"]["net_balance"] == 0.00
+    assert m_dash["summary"]["status"] == "SETTLED"
+
+    # INCOME repayment should NOT appear under I_OWES debt filter
+    i_owes_res = client.get("/api/v1/transactions?debt_filter=I_OWES").json()
+    assert len(i_owes_res["items"]) == 0
+
+    # 3. Soft-delete the INCOME transaction -> bank reverts to 4700 and Mohan owes 150 again
+    assert client.delete(f"/api/v1/transactions/{inc_id}").status_code == 204
+    assert client.get(f"/api/v1/accounts/{sbi['id']}").json()["current_balance"] == 4700.00
+    assert client.get(f"/api/v1/persons/{mohan['id']}/dashboard").json()["summary"]["net_balance"] == 150.00
+
+    # 4. Restore from Unified Bin -> bank returns to 4850 and Mohan is settled again
+    assert client.post(f"/api/v1/bin/transaction/{inc_id}/restore").status_code == 200
+    assert client.get(f"/api/v1/accounts/{sbi['id']}").json()["current_balance"] == 4850.00
+    assert client.get(f"/api/v1/persons/{mohan['id']}/dashboard").json()["summary"]["net_balance"] == 0.00

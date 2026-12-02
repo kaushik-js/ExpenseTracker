@@ -107,8 +107,7 @@ def get_transaction_by_id(conn: sqlite3.Connection, transaction_id: int) -> sqli
     return cursor.fetchone()
 
 
-def list_transactions(
-    conn: sqlite3.Connection,
+def build_transaction_where_clause(
     tx_type: str | None = None,
     category_id: int | None = None,
     bank_account_id: int | None = None,
@@ -126,15 +125,12 @@ def list_transactions(
     max_amount: float | None = None,
     min_my_share: float | None = None,
     max_my_share: float | None = None,
-    sort_by: str = "transaction_at",
-    sort_order: str = "desc",
-    limit: int = 50,
-    offset: int = 0,
-) -> tuple[list[sqlite3.Row], int]:
+    include_type_filter: bool = True,
+) -> tuple[str, list[Any]]:
     conditions = ["t.deleted_at IS NULL"]
     params: list[Any] = []
 
-    if tx_type and tx_type != "ALL":
+    if include_type_filter and tx_type and tx_type != "ALL":
         conditions.append("t.type = ?")
         params.append(tx_type)
 
@@ -228,7 +224,53 @@ def list_transactions(
         conditions.append("t.my_share_amount <= ?")
         params.append(max_my_share)
 
-    where_clause = " AND ".join(conditions)
+    return " AND ".join(conditions), params
+
+
+def list_transactions(
+    conn: sqlite3.Connection,
+    tx_type: str | None = None,
+    category_id: int | None = None,
+    bank_account_id: int | None = None,
+    bank_filter: str | None = None,
+    person_id: int | None = None,
+    paid_by: str | None = None,
+    split_person_id: int | None = None,
+    has_splits: str | None = None,
+    debt_filter: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    date_query: str | None = None,
+    search_query: str | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    min_my_share: float | None = None,
+    max_my_share: float | None = None,
+    sort_by: str = "transaction_at",
+    sort_order: str = "desc",
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[sqlite3.Row], int]:
+    where_clause, params = build_transaction_where_clause(
+        tx_type=tx_type,
+        category_id=category_id,
+        bank_account_id=bank_account_id,
+        bank_filter=bank_filter,
+        person_id=person_id,
+        paid_by=paid_by,
+        split_person_id=split_person_id,
+        has_splits=has_splits,
+        debt_filter=debt_filter,
+        start_date=start_date,
+        end_date=end_date,
+        date_query=date_query,
+        search_query=search_query,
+        min_amount=min_amount,
+        max_amount=max_amount,
+        min_my_share=min_my_share,
+        max_my_share=max_my_share,
+        include_type_filter=True,
+    )
 
     sort_expr = SORT_COLUMN_MAP.get(sort_by, "t.transaction_at")
     order_dir = "ASC" if sort_order.lower() == "asc" else "DESC"

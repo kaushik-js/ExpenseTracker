@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { useCurrency } from '../context/CurrencyContext'
 import TransactionModal from '../components/TransactionModal'
 import TransactionTable from '../components/TransactionTable'
+import AnalyticsPanel from '../components/AnalyticsPanel'
 
 export default function MainDashboard() {
   const { formatAmount } = useCurrency()
@@ -27,6 +28,8 @@ export default function MainDashboard() {
     end_date: '',
   })
 
+  const [tableColFilters, setTableColFilters] = useState({})
+
   const loadMetadata = () => {
     Promise.all([api.getCategories(), api.getAccounts(), api.getPersons()])
       .then(([cats, accs, pers]) => {
@@ -41,18 +44,58 @@ export default function MainDashboard() {
     loadMetadata()
   }, [])
 
+  const mergedDashboardParams = useMemo(() => {
+    const params = { ...filters }
+    if (tableColFilters.date_query) params.date_query = tableColFilters.date_query
+    if (tableColFilters.q) params.q = tableColFilters.q
+    if (tableColFilters.category_id) params.category_id = tableColFilters.category_id
+    if (tableColFilters.paid_by) params.paid_by = tableColFilters.paid_by
+
+    if (tableColFilters.bank_select === 'NONE') {
+      params.bank_filter = 'NONE'
+      delete params.bank_account_id
+    } else if (tableColFilters.bank_select) {
+      params.bank_account_id = tableColFilters.bank_select
+    }
+
+    if (tableColFilters.type) params.type = tableColFilters.type
+    if (tableColFilters.min_amount !== undefined && tableColFilters.min_amount !== '') {
+      params.min_amount = tableColFilters.min_amount
+    }
+    if (tableColFilters.max_amount !== undefined && tableColFilters.max_amount !== '') {
+      params.max_amount = tableColFilters.max_amount
+    }
+    if (tableColFilters.min_my_share !== undefined && tableColFilters.min_my_share !== '') {
+      params.min_my_share = tableColFilters.min_my_share
+    }
+    if (tableColFilters.max_my_share !== undefined && tableColFilters.max_my_share !== '') {
+      params.max_my_share = tableColFilters.max_my_share
+    }
+
+    if (tableColFilters.split_select === 'YES' || tableColFilters.split_select === 'NO') {
+      params.has_splits = tableColFilters.split_select
+    } else if (tableColFilters.split_select) {
+      params.split_person_id = tableColFilters.split_select
+    }
+
+    return params
+  }, [filters, tableColFilters])
+
   const loadDashboard = () => {
     setLoading(true)
     api
-      .getDashboard(filters)
+      .getDashboard(mergedDashboardParams)
       .then((res) => setData(res))
       .catch((err) => alert(err.message))
       .finally(() => setLoading(false))
   }
 
   useEffect(() => {
-    loadDashboard()
-  }, [filters, refreshTrigger])
+    const timer = setTimeout(() => {
+      loadDashboard()
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [mergedDashboardParams, refreshTrigger])
 
   const handleFilterChange = (key, value) => {
     setFilters((prev) => ({ ...prev, [key]: value }))
@@ -223,136 +266,85 @@ export default function MainDashboard() {
         </div>
       </div>
 
-      {loading && <p>Loading analytics...</p>}
-
-      {data && !loading && (
-        <>
-          {/* KPI Cards */}
-          <div className="grid grid-3" style={{ marginBottom: '1.5rem' }}>
-            <div className="card">
-              <div className="card-title">Total Income</div>
-              <div className="card-value" style={{ color: 'var(--success)' }}>
-                {formatAmount(data.kpis.total_income)}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-title">Total Expense</div>
-              <div className="card-value" style={{ color: 'var(--danger)' }}>
-                {formatAmount(data.kpis.total_expense)}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-title">Net Cashflow</div>
-              <div
-                className="card-value"
-                style={{ color: data.kpis.net_cashflow >= 0 ? 'var(--success)' : 'var(--danger)' }}
-              >
-                {formatAmount(data.kpis.net_cashflow)}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-title">
-                {filters.person_id ? 'They Owe Me (Selected User)' : 'Total Owed by Others'}
-              </div>
-              <div className="card-value" style={{ color: 'var(--primary)' }}>
-                {formatAmount(data.kpis.total_owes_by_others)}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-title">
-                {filters.person_id ? 'I Owe (Selected User)' : 'Total I Owe Others'}
-              </div>
-              <div className="card-value" style={{ color: 'var(--warning)' }}>
-                {formatAmount(data.kpis.total_i_owe_others)}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-title">Total Bank &amp; Card Balance</div>
-              <div className="card-value">{formatAmount(data.kpis.total_bank_balance)}</div>
+      {/* KPI Cards */}
+      {data && (
+        <div className="grid grid-3" style={{ marginBottom: '1.5rem' }}>
+          <div className="card">
+            <div className="card-title">Total Income</div>
+            <div className="card-value" style={{ color: 'var(--success)' }}>
+              {formatAmount(data.kpis.total_income)}
             </div>
           </div>
-
-          {/* Time Series & Category Breakdown */}
-          <div className="grid grid-2" style={{ marginBottom: '1.5rem' }}>
-            <div className="card">
-              <h2 style={{ fontSize: '1.1rem', marginBottom: '1rem' }}>
-                Cashflow Over Time ({filters.granularity})
-              </h2>
-              {data.time_series.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)' }}>No data for selected period.</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {data.time_series.map((pt) => (
-                    <div
-                      key={pt.period}
-                      style={{
-                        padding: '0.5rem',
-                        borderBottom: '1px solid var(--border)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <span style={{ fontWeight: 600 }}>{pt.period}</span>
-                      <span>
-                        <span style={{ color: 'var(--success)', marginRight: '1rem' }}>
-                          +{formatAmount(pt.income)}
-                        </span>
-                        <span style={{ color: 'var(--danger)' }}>-{formatAmount(pt.expense)}</span>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="card">
-              <h2 style={{ fontSize: '1.1rem', marginBottom: '1rem' }}>Category Expenditure</h2>
-              {data.category_breakdown.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)' }}>No expenses recorded.</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {data.category_breakdown.map((cat) => (
-                    <div key={cat.category_id}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
-                        <span>
-                          <strong>{cat.category_name}</strong> ({cat.tx_count} txs)
-                        </span>
-                        <span>
-                          {formatAmount(cat.total)} ({cat.percentage}%)
-                        </span>
-                      </div>
-                      <div style={{ height: 8, background: '#f1f5f9', borderRadius: 4, overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            width: `${cat.percentage}%`,
-                            height: '100%',
-                            background: 'var(--primary)',
-                            borderRadius: 4,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+          <div className="card">
+            <div className="card-title">Total Expense</div>
+            <div className="card-value" style={{ color: 'var(--danger)' }}>
+              {formatAmount(data.kpis.total_expense)}
             </div>
           </div>
-        </>
+          <div className="card">
+            <div className="card-title">Net Cashflow</div>
+            <div
+              className="card-value"
+              style={{ color: data.kpis.net_cashflow >= 0 ? 'var(--success)' : 'var(--danger)' }}
+            >
+              {formatAmount(data.kpis.net_cashflow)}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">
+              {filters.person_id ? 'They Owe Me (Selected User)' : 'Total Owed by Others'}
+            </div>
+            <div className="card-value" style={{ color: 'var(--primary)' }}>
+              {formatAmount(data.kpis.total_owes_by_others)}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">
+              {filters.person_id ? 'I Owe (Selected User)' : 'Total I Owe Others'}
+            </div>
+            <div className="card-value" style={{ color: 'var(--warning)' }}>
+              {formatAmount(data.kpis.total_i_owe_others)}
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">Total Bank &amp; Card Balance</div>
+            <div className="card-value">{formatAmount(data.kpis.total_bank_balance)}</div>
+          </div>
+        </div>
       )}
 
-      {/* Interactive Filterable & Sortable Transactions Table */}
-      <div className="card">
-        <h2 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>Matching Transactions</h2>
-        <TransactionTable
-          baseFilters={tableBaseFilters}
-          categories={categories}
-          accounts={accounts}
-          persons={persons}
-          onEdit={openEditModal}
-          onDeleted={handleTransactionChanged}
-          refreshTrigger={refreshTrigger}
-          pageSize={20}
-        />
+      {/* Two-Column Split: Column 1 = Matching Transactions | Column 2 = Analysis Charts & Graphs */}
+      <div className="dashboard-split-grid">
+        {/* Column 1: Matching Transactions */}
+        <div className="card">
+          <h2 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>Matching Transactions</h2>
+          <TransactionTable
+            baseFilters={tableBaseFilters}
+            categories={categories}
+            accounts={accounts}
+            persons={persons}
+            onEdit={openEditModal}
+            onDeleted={handleTransactionChanged}
+            onColFiltersChange={setTableColFilters}
+            refreshTrigger={refreshTrigger}
+            pageSize={20}
+          />
+        </div>
+
+        {/* Column 2: Analysis with Clean Charts & Graphs */}
+        <div>
+          {loading && !data ? (
+            <div className="card">
+              <p style={{ color: 'var(--text-muted)' }}>Loading charts &amp; analysis...</p>
+            </div>
+          ) : (
+            <AnalyticsPanel
+              data={data}
+              granularity={filters.granularity}
+              txType={mergedDashboardParams.type || 'ALL'}
+            />
+          )}
+        </div>
       </div>
 
       {/* Floating Action Button (FAB) */}

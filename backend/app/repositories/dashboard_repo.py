@@ -1,88 +1,27 @@
 import sqlite3
 from typing import Any
-
-
-def _build_dashboard_filters(
-    tx_type: str | None = None,
-    start_date: str | None = None,
-    end_date: str | None = None,
-    category_id: int | None = None,
-    bank_account_id: int | None = None,
-    person_id: int | None = None,
-    debt_filter: str | None = None,
-    include_type_filter: bool = True,
-) -> tuple[str, list[Any]]:
-    conditions = ["t.deleted_at IS NULL"]
-    params: list[Any] = []
-
-    if include_type_filter and tx_type and tx_type != "ALL":
-        conditions.append("t.type = ?")
-        params.append(tx_type)
-    if start_date:
-        conditions.append("t.transaction_at >= ?")
-        params.append(start_date)
-    if end_date:
-        end_val = f"{end_date}T23:59:59Z" if len(end_date) == 10 else end_date
-        conditions.append("t.transaction_at <= ?")
-        params.append(end_val)
-    if category_id is not None:
-        conditions.append("t.category_id = ?")
-        params.append(category_id)
-    if bank_account_id is not None:
-        conditions.append("t.bank_account_id = ?")
-        params.append(bank_account_id)
-    if person_id is not None:
-        conditions.append(
-            """(
-                t.paid_by_person_id = ?
-                OR EXISTS (
-                    SELECT 1 FROM transaction_splits s
-                    WHERE s.transaction_id = t.id AND s.person_id = ?
-                )
-            )"""
-        )
-        params.extend([person_id, person_id])
-
-    if debt_filter == "OWES_BY":
-        conditions.append(
-            """(
-                t.paid_by_person_id IS NULL
-                AND EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-            )"""
-        )
-    elif debt_filter == "I_OWES":
-        conditions.append("(t.paid_by_person_id IS NOT NULL AND t.my_share_amount > 0)")
-
-    return " AND ".join(conditions), params
+from app.repositories import transaction_repo
 
 
 def get_dashboard_totals(
     conn: sqlite3.Connection,
-    tx_type: str | None = None,
-    start_date: str | None = None,
-    end_date: str | None = None,
-    category_id: int | None = None,
-    bank_account_id: int | None = None,
-    person_id: int | None = None,
-    debt_filter: str | None = None,
+    filter_kwargs: dict[str, Any],
 ) -> dict[str, float]:
-    where_clause, params = _build_dashboard_filters(
-        tx_type=tx_type,
-        start_date=start_date,
-        end_date=end_date,
-        category_id=category_id,
-        bank_account_id=bank_account_id,
-        person_id=person_id,
-        debt_filter=debt_filter,
-        include_type_filter=True,
+    where_clause, params = transaction_repo.build_transaction_where_clause(
+        **filter_kwargs, include_type_filter=True
     )
 
     cursor = conn.execute(
         f"""
         SELECT
             ROUND(COALESCE(SUM(CASE WHEN t.type = 'INCOME'  THEN t.amount ELSE 0.0 END), 0.0), 2) AS total_income,
-            ROUND(COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0.0 END), 0.0), 2) AS total_expense
+            ROUND(COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0.0 END), 0.0), 2) AS total_expense,
+            ROUND(COALESCE(SUM(t.my_share_amount), 0.0), 2) AS total_my_share,
+            ROUND(COALESCE(SUM(t.amount - t.my_share_amount), 0.0), 2) AS total_split_share
         FROM transactions t
+        JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
+        LEFT JOIN persons p ON t.paid_by_person_id = p.id
         WHERE {where_clause}
         """,
         params,
@@ -96,19 +35,15 @@ def get_dashboard_totals(
         "total_income": inc,
         "total_expense": exp,
         "net_cashflow": net,
+        "total_my_share": float(row["total_my_share"]) if row else 0.0,
+        "total_split_share": float(row["total_split_share"]) if row else 0.0,
     }
 
 
 def get_time_series(
     conn: sqlite3.Connection,
-    granularity: str = "monthly",
-    tx_type: str | None = None,
-    start_date: str | None = None,
-    end_date: str | None = None,
-    category_id: int | None = None,
-    bank_account_id: int | None = None,
-    person_id: int | None = None,
-    debt_filter: str | None = None,
+    granularity: str,
+    filter_kwargs: dict[str, Any],
 ) -> list[dict[str, Any]]:
     if granularity == "daily":
         date_expr = "strftime('%Y-%m-%d', t.transaction_at)"
@@ -117,15 +52,8 @@ def get_time_series(
     else:
         date_expr = "strftime('%Y-%m', t.transaction_at)"
 
-    where_clause, params = _build_dashboard_filters(
-        tx_type=tx_type,
-        start_date=start_date,
-        end_date=end_date,
-        category_id=category_id,
-        bank_account_id=bank_account_id,
-        person_id=person_id,
-        debt_filter=debt_filter,
-        include_type_filter=True,
+    where_clause, params = transaction_repo.build_transaction_where_clause(
+        **filter_kwargs, include_type_filter=True
     )
 
     cursor = conn.execute(
@@ -135,6 +63,9 @@ def get_time_series(
             ROUND(COALESCE(SUM(CASE WHEN t.type = 'INCOME'  THEN t.amount ELSE 0.0 END), 0.0), 2) AS income,
             ROUND(COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0.0 END), 0.0), 2) AS expense
         FROM transactions t
+        JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
+        LEFT JOIN persons p ON t.paid_by_person_id = p.id
         WHERE {where_clause}
         GROUP BY period
         ORDER BY period ASC
@@ -161,31 +92,27 @@ def get_time_series(
 
 def get_category_breakdown(
     conn: sqlite3.Connection,
-    start_date: str | None = None,
-    end_date: str | None = None,
-    category_id: int | None = None,
-    bank_account_id: int | None = None,
-    person_id: int | None = None,
-    debt_filter: str | None = None,
+    filter_kwargs: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    base_where, params = _build_dashboard_filters(
-        start_date=start_date,
-        end_date=end_date,
-        category_id=category_id,
-        bank_account_id=bank_account_id,
-        person_id=person_id,
-        debt_filter=debt_filter,
-        include_type_filter=False,
+    tx_type = filter_kwargs.get("tx_type")
+    target_type = "INCOME" if tx_type == "INCOME" else "EXPENSE"
+
+    base_where, params = transaction_repo.build_transaction_where_clause(
+        **filter_kwargs, include_type_filter=False
     )
-    where_clause = f"t.type = 'EXPENSE' AND {base_where}"
+    where_clause = f"t.type = ? AND {base_where}"
+    full_params = [target_type] + params
 
     tot_cursor = conn.execute(
         f"""
         SELECT ROUND(COALESCE(SUM(t.amount), 0.0), 2) AS grand_total
         FROM transactions t
+        JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
+        LEFT JOIN persons p ON t.paid_by_person_id = p.id
         WHERE {where_clause}
         """,
-        params,
+        full_params,
     )
     grand_total = float(tot_cursor.fetchone()["grand_total"])
 
@@ -198,11 +125,13 @@ def get_category_breakdown(
             COUNT(t.id) AS tx_count
         FROM transactions t
         JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
+        LEFT JOIN persons p ON t.paid_by_person_id = p.id
         WHERE {where_clause}
         GROUP BY c.id, c.name
         ORDER BY total DESC
         """,
-        params,
+        full_params,
     )
 
     results = []
@@ -219,3 +148,36 @@ def get_category_breakdown(
             }
         )
     return results
+
+
+def get_account_breakdown(
+    conn: sqlite3.Connection,
+    filter_kwargs: dict[str, Any],
+) -> list[dict[str, Any]]:
+    where_clause, params = transaction_repo.build_transaction_where_clause(
+        **filter_kwargs, include_type_filter=True
+    )
+    cursor = conn.execute(
+        f"""
+        SELECT
+            CASE WHEN b.deleted_at IS NULL AND b.id IS NOT NULL THEN b.bank_name ELSE 'Unlinked / Other Paid' END AS account_name,
+            ROUND(COALESCE(SUM(t.amount), 0.0), 2) AS total,
+            COUNT(t.id) AS tx_count
+        FROM transactions t
+        JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
+        LEFT JOIN persons p ON t.paid_by_person_id = p.id
+        WHERE {where_clause}
+        GROUP BY account_name
+        ORDER BY total DESC
+        """,
+        params,
+    )
+    return [
+        {
+            "account_name": row["account_name"],
+            "total": float(row["total"]),
+            "tx_count": int(row["tx_count"]),
+        }
+        for row in cursor.fetchall()
+    ]

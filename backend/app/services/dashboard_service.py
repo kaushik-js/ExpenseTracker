@@ -6,6 +6,7 @@ from app.repositories import (
     transaction_repo,
 )
 from app.schemas.dashboard import (
+    AccountBreakdownPoint,
     CategoryBreakdownPoint,
     DashboardKPIs,
     MainDashboardResponse,
@@ -22,26 +23,45 @@ class DashboardService:
         tx_type: str | None = None,
         category_id: int | None = None,
         bank_account_id: int | None = None,
+        bank_filter: str | None = None,
         person_id: int | None = None,
+        paid_by: str | None = None,
+        split_person_id: int | None = None,
+        has_splits: str | None = None,
         debt_filter: str | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
+        date_query: str | None = None,
+        search_query: str | None = None,
+        min_amount: float | None = None,
+        max_amount: float | None = None,
+        min_my_share: float | None = None,
+        max_my_share: float | None = None,
         sort_by: str = "transaction_at",
         sort_order: str = "desc",
     ) -> MainDashboardResponse:
-        # 1. Totals from transactions
-        tx_totals = dashboard_repo.get_dashboard_totals(
-            conn,
-            tx_type=tx_type,
-            start_date=start_date,
-            end_date=end_date,
-            category_id=category_id,
-            bank_account_id=bank_account_id,
-            person_id=person_id,
-            debt_filter=debt_filter,
-        )
+        filter_kwargs = {
+            "tx_type": tx_type,
+            "category_id": category_id,
+            "bank_account_id": bank_account_id,
+            "bank_filter": bank_filter,
+            "person_id": person_id,
+            "paid_by": paid_by,
+            "split_person_id": split_person_id,
+            "has_splits": has_splits,
+            "debt_filter": debt_filter,
+            "start_date": start_date,
+            "end_date": end_date,
+            "date_query": date_query,
+            "search_query": search_query,
+            "min_amount": min_amount,
+            "max_amount": max_amount,
+            "min_my_share": min_my_share,
+            "max_my_share": max_my_share,
+        }
 
-        # 2. People debt balances (filtered to person_id if specified)
+        tx_totals = dashboard_repo.get_dashboard_totals(conn, filter_kwargs)
+
         if person_id is not None:
             b = person_repo.get_person_balance_breakdown(conn, person_id)
             net = b["net_balance"]
@@ -50,7 +70,6 @@ class DashboardService:
         else:
             total_owes_by_others, total_i_owe_others = person_repo.get_all_people_debt_aggregates(conn)
 
-        # 3. Bank balance
         total_bank_balance = account_repo.get_total_bank_balance(conn)
 
         kpis = DashboardKPIs(
@@ -60,44 +79,22 @@ class DashboardService:
             total_owes_by_others=total_owes_by_others,
             total_i_owe_others=total_i_owe_others,
             total_bank_balance=total_bank_balance,
+            total_my_share=tx_totals["total_my_share"],
+            total_split_share=tx_totals["total_split_share"],
         )
 
-        # 4. Time series points
-        ts_data = dashboard_repo.get_time_series(
-            conn,
-            granularity=granularity,
-            tx_type=tx_type,
-            start_date=start_date,
-            end_date=end_date,
-            category_id=category_id,
-            bank_account_id=bank_account_id,
-            person_id=person_id,
-            debt_filter=debt_filter,
-        )
+        ts_data = dashboard_repo.get_time_series(conn, granularity, filter_kwargs)
         time_series = [TimeSeriesPoint(**p) for p in ts_data]
 
-        # 5. Category breakdown
-        cat_data = dashboard_repo.get_category_breakdown(
-            conn,
-            start_date=start_date,
-            end_date=end_date,
-            category_id=category_id,
-            bank_account_id=bank_account_id,
-            person_id=person_id,
-            debt_filter=debt_filter,
-        )
+        cat_data = dashboard_repo.get_category_breakdown(conn, filter_kwargs)
         category_breakdown = [CategoryBreakdownPoint(**c) for c in cat_data]
 
-        # 6. Recent transactions matching filters
+        acc_data = dashboard_repo.get_account_breakdown(conn, filter_kwargs)
+        account_breakdown = [AccountBreakdownPoint(**a) for a in acc_data]
+
         rows, _ = transaction_repo.list_transactions(
             conn,
-            tx_type=tx_type,
-            category_id=category_id,
-            bank_account_id=bank_account_id,
-            person_id=person_id,
-            debt_filter=debt_filter,
-            start_date=start_date,
-            end_date=end_date,
+            **filter_kwargs,
             sort_by=sort_by,
             sort_order=sort_order,
             limit=25,
@@ -124,5 +121,6 @@ class DashboardService:
             kpis=kpis,
             time_series=time_series,
             category_breakdown=category_breakdown,
+            account_breakdown=account_breakdown,
             recent_transactions=recent_txs,
         )

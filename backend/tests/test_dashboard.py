@@ -83,5 +83,13 @@ def test_dashboard_analytics_and_filters(client):
     assert dash_frank["kpis"]["total_expense"] == 1200.00
     assert dash_frank["kpis"]["total_owes_by_others"] == 600.00
     assert dash_frank["kpis"]["total_i_owe_others"] == 0.0
+    assert dash_frank["kpis"]["total_my_share"] == 600.00
+    assert dash_frank["kpis"]["total_split_share"] == 600.00
+    assert len(dash_frank["account_breakdown"]) == 1
     assert len(dash_frank["recent_transactions"]) == 1
     assert dash_frank["recent_transactions"][0]["description"] == "Dinner"
+
+    # Filter dashboard by description search (q=Jacket)
+    dash_q = client.get("/api/v1/dashboard?q=Jacket").json()
+    assert dash_q["kpis"]["total_expense"] == 3000.00
+    assert dash_q["category_breakdown"][0]["category_name"] == "Shopping"

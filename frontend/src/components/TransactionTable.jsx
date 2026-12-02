@@ -23,6 +23,7 @@ export default function TransactionTable({
   persons = [],
   onEdit,
   onDeleted,
+  onColFiltersChange,
   refreshTrigger = 0,
   pageSize = 25,
 }) {
@@ -112,7 +113,16 @@ export default function TransactionTable({
   }
 
   const handleColFilterChange = (key, value) => {
-    setColFilters((prev) => ({ ...prev, [key]: value }))
+    setColFilters((prev) => {
+      const next = { ...prev, [key]: value }
+      if (onColFiltersChange) onColFiltersChange(next)
+      return next
+    })
+  }
+
+  const clearColFilters = () => {
+    setColFilters(EMPTY_COL_FILTERS)
+    if (onColFiltersChange) onColFiltersChange(EMPTY_COL_FILTERS)
   }
 
   const hasActiveColFilters = Object.values(colFilters).some((v) => v !== '')
@@ -140,7 +150,7 @@ export default function TransactionTable({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setColFilters(EMPTY_COL_FILTERS)}
+            onClick={clearColFilters}
           >
             Clear Column Filters
           </button>

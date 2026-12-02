@@ -1,6 +1,16 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../api/client'
 import { useCurrency } from '../context/CurrencyContext'
+import ContactManagerModal from './ContactManagerModal'
+
+function toLocalDateTimeInput(isoStr) {
+  const date = isoStr ? new Date(isoStr) : new Date()
+  if (Number.isNaN(date.getTime())) {
+    return new Date().toISOString().substring(0, 16)
+  }
+  const offsetMs = date.getTimezoneOffset() * 60000
+  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16)
+}
 
 export default function TransactionModal({ isOpen, onClose, onSuccess, initialData = null }) {
   const { currencySymbol } = useCurrency()
@@ -8,20 +18,32 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [accounts, setAccounts] = useState([])
   const [persons, setPersons] = useState([])
 
+  // Inline Quick Add Contact state
+  const [showQuickAddContact, setShowQuickAddContact] = useState(false)
+  const [quickContact, setQuickContact] = useState({ name: '', phone: '', email: '', target: 'SPLIT' })
+  const [isContactManagerOpen, setIsContactManagerOpen] = useState(false)
+
   const [formData, setFormData] = useState({
     type: 'EXPENSE',
     amount: '',
     my_share_amount: '',
     description: '',
-    transaction_at: new Date().toISOString().substring(0, 16),
+    transaction_at: toLocalDateTimeInput(),
     category_id: '',
     bank_account_id: '',
     paid_by_person_id: '',
     splits: [],
   })
 
+  const refreshPersons = async () => {
+    const pers = await api.getPersons()
+    setPersons(pers || [])
+    return pers || []
+  }
+
   useEffect(() => {
     if (isOpen) {
+      setShowQuickAddContact(false)
       Promise.all([api.getCategories(), api.getAccounts(), api.getPersons()])
         .then(([cats, accs, pers]) => {
           setCategories(cats || [])
@@ -31,14 +53,17 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
           if (initialData) {
             setFormData({
               type: initialData.type,
-              amount: initialData.amount,
-              my_share_amount: initialData.my_share_amount,
+              amount: String(initialData.amount),
+              my_share_amount: String(initialData.my_share_amount),
               description: initialData.description,
-              transaction_at: initialData.transaction_at.substring(0, 16),
-              category_id: initialData.category_id,
-              bank_account_id: initialData.bank_account_id || '',
-              paid_by_person_id: initialData.paid_by_person_id || '',
-              splits: initialData.splits || [],
+              transaction_at: toLocalDateTimeInput(initialData.transaction_at),
+              category_id: String(initialData.category_id),
+              bank_account_id: initialData.bank_account_id ? String(initialData.bank_account_id) : '',
+              paid_by_person_id: initialData.paid_by_person_id ? String(initialData.paid_by_person_id) : '',
+              splits: (initialData.splits || []).map((s) => ({
+                person_id: s.person_id,
+                share_amount: String(s.share_amount),
+              })),
             })
           } else {
             setFormData({
@@ -46,8 +71,8 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
               amount: '',
               my_share_amount: '',
               description: '',
-              transaction_at: new Date().toISOString().substring(0, 16),
-              category_id: cats[0]?.id || '',
+              transaction_at: toLocalDateTimeInput(),
+              category_id: cats[0]?.id ? String(cats[0].id) : '',
               bank_account_id: '',
               paid_by_person_id: '',
               splits: [],
@@ -60,16 +85,68 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
 
   if (!isOpen) return null
 
-  const handleAddSplit = () => {
-    if (persons.length === 0) {
-      alert('Please add at least one contact in Persons & Splits first.')
+  const handleQuickCreateContact = async () => {
+    if (!quickContact.name.trim()) {
+      alert('Please enter a contact name.')
       return
     }
+    try {
+      const created = await api.createPerson({
+        name: quickContact.name.trim(),
+        phone: quickContact.phone.trim() || null,
+        email: quickContact.email.trim() || null,
+      })
+      await refreshPersons()
+
+      if (quickContact.target === 'PAID_BY') {
+        setFormData((prev) => ({
+          ...prev,
+          paid_by_person_id: String(created.id),
+          splits: prev.splits.filter((s) => s.person_id !== created.id),
+        }))
+      } else {
+        setFormData((prev) => ({
+          ...prev,
+          splits: [...prev.splits, { person_id: created.id, share_amount: '' }],
+        }))
+      }
+
+      setQuickContact({ name: '', phone: '', email: '', target: 'SPLIT' })
+      setShowQuickAddContact(false)
+    } catch (err) {
+      alert(err.message)
+    }
+  }
+
+  const handleContactsUpdated = async () => {
+    const latest = await refreshPersons()
+    const validIds = new Set(latest.map((p) => p.person.id))
+    setFormData((prev) => ({
+      ...prev,
+      paid_by_person_id:
+        prev.paid_by_person_id && !validIds.has(parseInt(prev.paid_by_person_id))
+          ? ''
+          : prev.paid_by_person_id,
+      splits: prev.splits.filter((s) => validIds.has(parseInt(s.person_id))),
+    }))
+  }
+
+  const handleAddSplit = () => {
+    if (persons.length === 0) {
+      setQuickContact((prev) => ({ ...prev, target: 'SPLIT' }))
+      setShowQuickAddContact(true)
+      return
+    }
+    const paidById = formData.paid_by_person_id ? parseInt(formData.paid_by_person_id) : null
     const unusedPerson = persons.find(
-      (p) => !formData.splits.some((s) => s.person_id === p.person.id)
+      (p) =>
+        p.person.id !== paidById &&
+        !formData.splits.some((s) => parseInt(s.person_id) === p.person.id)
     )
     if (!unusedPerson) {
-      alert('All saved contacts are already added to splits.')
+      alert('All available contacts are already assigned. Add a new contact below!')
+      setQuickContact((prev) => ({ ...prev, target: 'SPLIT' }))
+      setShowQuickAddContact(true)
       return
     }
     setFormData((prev) => ({
@@ -88,7 +165,10 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const handleSplitChange = (index, field, value) => {
     setFormData((prev) => {
       const updated = [...prev.splits]
-      updated[index][field] = field === 'person_id' ? parseInt(value) : value
+      updated[index] = {
+        ...updated[index],
+        [field]: field === 'person_id' ? parseInt(value) : value,
+      }
       return { ...prev, splits: updated }
     })
   }
@@ -100,13 +180,13 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
       return
     }
     const count = 1 + formData.splits.length
-    const equalShare = (total / count).toFixed(2)
-    const myShare = (total - equalShare * formData.splits.length).toFixed(2)
+    const equalShare = Number((total / count).toFixed(2))
+    const myShare = Number((total - equalShare * formData.splits.length).toFixed(2))
 
     setFormData((prev) => ({
       ...prev,
-      my_share_amount: myShare,
-      splits: prev.splits.map((s) => ({ ...s, share_amount: equalShare })),
+      my_share_amount: String(myShare),
+      splits: prev.splits.map((s) => ({ ...s, share_amount: String(equalShare) })),
     }))
   }
 
@@ -142,206 +222,293 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   }
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-box">
-        <div className="modal-header">
-          <h2 className="modal-title">
-            {initialData ? 'Edit Transaction' : 'Record Transaction'}
-          </h2>
-          <button className="close-btn" onClick={onClose}>
-            &times;
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
-            <div>
-              <label className="card-title">Type</label>
-              <select
-                className="select"
-                value={formData.type}
-                onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-              >
-                <option value="EXPENSE">EXPENSE</option>
-                <option value="INCOME">INCOME</option>
-              </select>
-            </div>
-            <div>
-              <label className="card-title">Category</label>
-              <select
-                className="select"
-                value={formData.category_id}
-                required
-                onChange={(e) => setFormData({ ...formData, category_id: e.target.value })}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+    <>
+      <div className="modal-overlay">
+        <div className="modal-box" style={{ maxWidth: 620 }}>
+          <div className="modal-header">
+            <h2 className="modal-title">
+              {initialData ? 'Edit Transaction' : 'Record Transaction'}
+            </h2>
+            <button className="close-btn" onClick={onClose}>
+              &times;
+            </button>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
-            <div>
-              <label className="card-title">Total Amount ({currencySymbol})</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                className="input"
-                required
-                placeholder="0.00"
-                value={formData.amount}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setFormData((prev) => ({
-                    ...prev,
-                    amount: val,
-                    my_share_amount: prev.splits.length === 0 ? val : prev.my_share_amount,
-                  }))
-                }}
-              />
-            </div>
-            <div>
-              <label className="card-title">My Share ({currencySymbol})</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                className="input"
-                required
-                placeholder="0.00"
-                value={formData.my_share_amount}
-                onChange={(e) => setFormData({ ...formData, my_share_amount: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div style={{ marginBottom: '0.75rem' }}>
-            <label className="card-title">Description</label>
-            <input
-              type="text"
-              className="input"
-              required
-              placeholder="e.g. Dinner, Grocery shopping, Fuel"
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-            />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
-            <div>
-              <label className="card-title">Date &amp; Time</label>
-              <input
-                type="datetime-local"
-                className="input"
-                required
-                value={formData.transaction_at}
-                onChange={(e) => setFormData({ ...formData, transaction_at: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="card-title">Account / Card Profile</label>
-              <select
-                className="select"
-                value={formData.bank_account_id}
-                onChange={(e) => setFormData({ ...formData, bank_account_id: e.target.value })}
-              >
-                <option value="">No account linked</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.bank_name} ({currencySymbol}{a.current_balance})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div style={{ marginBottom: '0.75rem' }}>
-            <label className="card-title">Paid By</label>
-            <select
-              className="select"
-              value={formData.paid_by_person_id}
-              onChange={(e) => setFormData({ ...formData, paid_by_person_id: e.target.value })}
-            >
-              <option value="">Self (I paid)</option>
-              {persons.map((p) => (
-                <option key={p.person.id} value={p.person.id}>
-                  {p.person.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Splits Section */}
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-              <label className="card-title" style={{ margin: 0 }}>
-                Split With Others
-              </label>
+          <form onSubmit={handleSubmit}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
               <div>
-                {formData.splits.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ marginRight: '0.5rem' }}
-                    onClick={handleSplitEqually}
-                  >
-                    Split Equally
-                  </button>
-                )}
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddSplit}>
-                  + Add Contact
-                </button>
-              </div>
-            </div>
-
-            {formData.splits.map((split, idx) => (
-              <div key={idx} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <label className="card-title">Type</label>
                 <select
                   className="select"
-                  style={{ flex: 2 }}
-                  value={split.person_id}
-                  onChange={(e) => handleSplitChange(idx, 'person_id', e.target.value)}
+                  value={formData.type}
+                  onChange={(e) => setFormData({ ...formData, type: e.target.value })}
                 >
-                  {persons.map((p) => (
-                    <option key={p.person.id} value={p.person.id}>
-                      {p.person.name}
+                  <option value="EXPENSE">EXPENSE</option>
+                  <option value="INCOME">INCOME</option>
+                </select>
+              </div>
+              <div>
+                <label className="card-title">Category</label>
+                <select
+                  className="select"
+                  value={formData.category_id}
+                  required
+                  onChange={(e) => setFormData({ ...formData, category_id: e.target.value })}
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+              <div>
+                <label className="card-title">Total Amount ({currencySymbol})</label>
                 <input
                   type="number"
                   step="0.01"
-                  placeholder={`Share (${currencySymbol})`}
+                  min="0.01"
                   className="input"
-                  style={{ flex: 1 }}
-                  value={split.share_amount}
-                  onChange={(e) => handleSplitChange(idx, 'share_amount', e.target.value)}
+                  required
+                  placeholder="0.00"
+                  value={formData.amount}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setFormData((prev) => ({
+                      ...prev,
+                      amount: val,
+                      my_share_amount: prev.splits.length === 0 ? val : prev.my_share_amount,
+                    }))
+                  }}
                 />
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  onClick={() => handleRemoveSplit(idx)}
-                >
-                  &times;
-                </button>
               </div>
-            ))}
-          </div>
+              <div>
+                <label className="card-title">My Share ({currencySymbol})</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className="input"
+                  required
+                  placeholder="0.00"
+                  value={formData.my_share_amount}
+                  onChange={(e) => setFormData({ ...formData, my_share_amount: e.target.value })}
+                />
+              </div>
+            </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.25rem' }}>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn">
-              {initialData ? 'Update Transaction' : 'Save Transaction'}
-            </button>
-          </div>
-        </form>
+            <div style={{ marginBottom: '0.75rem' }}>
+              <label className="card-title">Description</label>
+              <input
+                type="text"
+                className="input"
+                required
+                placeholder="e.g. Dinner, Grocery shopping, Fuel"
+                value={formData.description}
+                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+              <div>
+                <label className="card-title">Date &amp; Time</label>
+                <input
+                  type="datetime-local"
+                  className="input"
+                  required
+                  value={formData.transaction_at}
+                  onChange={(e) => setFormData({ ...formData, transaction_at: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="card-title">Account / Card Profile</label>
+                <select
+                  className="select"
+                  value={formData.bank_account_id}
+                  onChange={(e) => setFormData({ ...formData, bank_account_id: e.target.value })}
+                >
+                  <option value="">No account linked</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.bank_name} ({currencySymbol}{a.current_balance})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '0.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+                <label className="card-title" style={{ margin: 0 }}>Paid By</label>
+                <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setQuickContact((prev) => ({ ...prev, target: 'PAID_BY' }))
+                      setShowQuickAddContact((v) => !v)
+                    }}
+                  >
+                    + New Contact
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setIsContactManagerOpen(true)}
+                  >
+                    Manage Profiles ({persons.length})
+                  </button>
+                </div>
+              </div>
+              <select
+                className="select"
+                value={formData.paid_by_person_id}
+                onChange={(e) => setFormData({ ...formData, paid_by_person_id: e.target.value })}
+              >
+                <option value="">Self (I paid)</option>
+                {persons.map((p) => (
+                  <option key={p.person.id} value={p.person.id}>
+                    {p.person.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Inline Quick Contact Creation */}
+            {showQuickAddContact && (
+              <div
+                style={{
+                  background: '#eef2ff',
+                  border: '1px solid #c7d2fe',
+                  borderRadius: 'var(--radius)',
+                  padding: '0.75rem',
+                  marginBottom: '0.75rem',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <strong style={{ fontSize: '0.85rem', color: 'var(--primary)' }}>
+                    Quick Add Contact ({quickContact.target === 'PAID_BY' ? 'Set as Payer' : 'Add to Split'})
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowQuickAddContact(false)}
+                  >
+                    Close
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Contact Name *"
+                    value={quickContact.name}
+                    onChange={(e) => setQuickContact({ ...quickContact, name: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Phone (optional)"
+                    value={quickContact.phone}
+                    onChange={(e) => setQuickContact({ ...quickContact, phone: e.target.value })}
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <select
+                    className="select"
+                    style={{ width: 'auto' }}
+                    value={quickContact.target}
+                    onChange={(e) => setQuickContact({ ...quickContact, target: e.target.value })}
+                  >
+                    <option value="SPLIT">Add to Split</option>
+                    <option value="PAID_BY">Set as Paid By</option>
+                  </select>
+                  <button type="button" className="btn btn-sm" onClick={handleQuickCreateContact}>
+                    Save Contact
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Splits Section */}
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <label className="card-title" style={{ margin: 0 }}>
+                  Split With Others
+                </label>
+                <div>
+                  {formData.splits.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginRight: '0.5rem' }}
+                      onClick={handleSplitEqually}
+                    >
+                      Split Equally
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddSplit}>
+                    + Add Contact to Split
+                  </button>
+                </div>
+              </div>
+
+              {formData.splits.map((split, idx) => (
+                <div key={idx} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <select
+                    className="select"
+                    style={{ flex: 2 }}
+                    value={split.person_id}
+                    onChange={(e) => handleSplitChange(idx, 'person_id', e.target.value)}
+                  >
+                    {persons.map((p) => (
+                      <option key={p.person.id} value={p.person.id}>
+                        {p.person.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    placeholder={`Share (${currencySymbol})`}
+                    className="input"
+                    style={{ flex: 1 }}
+                    value={split.share_amount}
+                    onChange={(e) => handleSplitChange(idx, 'share_amount', e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => handleRemoveSplit(idx)}
+                  >
+                    &times;
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.25rem' }}>
+              <button type="button" className="btn btn-secondary" onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className="btn">
+                {initialData ? 'Update Transaction' : 'Save Transaction'}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+
+      <ContactManagerModal
+        isOpen={isContactManagerOpen}
+        onClose={() => setIsContactManagerOpen(false)}
+        onContactsUpdated={handleContactsUpdated}
+      />
+    </>
   )
 }

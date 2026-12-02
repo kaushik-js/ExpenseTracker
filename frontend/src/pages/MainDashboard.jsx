@@ -1,33 +1,44 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { api } from '../api/client'
 import { useCurrency } from '../context/CurrencyContext'
 import TransactionModal from '../components/TransactionModal'
+import TransactionTable from '../components/TransactionTable'
 
 export default function MainDashboard() {
-  const { currencySymbol, formatAmount } = useCurrency()
+  const { formatAmount } = useCurrency()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [categories, setCategories] = useState([])
   const [accounts, setAccounts] = useState([])
+  const [persons, setPersons] = useState([])
+  const [refreshTrigger, setRefreshTrigger] = useState(0)
+
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [editingTx, setEditingTx] = useState(null)
 
   const [filters, setFilters] = useState({
     granularity: 'monthly',
     type: 'ALL',
     category_id: '',
     bank_account_id: '',
+    person_id: '',
     debt_filter: 'ALL',
     start_date: '',
     end_date: '',
   })
 
-  useEffect(() => {
-    Promise.all([api.getCategories(), api.getAccounts()])
-      .then(([cats, accs]) => {
+  const loadMetadata = () => {
+    Promise.all([api.getCategories(), api.getAccounts(), api.getPersons()])
+      .then(([cats, accs, pers]) => {
         setCategories(cats || [])
         setAccounts(accs.items || [])
+        setPersons(pers || [])
       })
       .catch((err) => console.error(err))
+  }
+
+  useEffect(() => {
+    loadMetadata()
   }, [])
 
   const loadDashboard = () => {
@@ -41,10 +52,46 @@ export default function MainDashboard() {
 
   useEffect(() => {
     loadDashboard()
-  }, [filters])
+  }, [filters, refreshTrigger])
 
   const handleFilterChange = (key, value) => {
     setFilters((prev) => ({ ...prev, [key]: value }))
+  }
+
+  const tableBaseFilters = useMemo(
+    () => ({
+      type: filters.type,
+      category_id: filters.category_id,
+      bank_account_id: filters.bank_account_id,
+      person_id: filters.person_id,
+      debt_filter: filters.debt_filter,
+      start_date: filters.start_date,
+      end_date: filters.end_date,
+    }),
+    [
+      filters.type,
+      filters.category_id,
+      filters.bank_account_id,
+      filters.person_id,
+      filters.debt_filter,
+      filters.start_date,
+      filters.end_date,
+    ]
+  )
+
+  const openCreateModal = () => {
+    setEditingTx(null)
+    setIsModalOpen(true)
+  }
+
+  const openEditModal = (tx) => {
+    setEditingTx(tx)
+    setIsModalOpen(true)
+  }
+
+  const handleTransactionChanged = () => {
+    loadMetadata()
+    setRefreshTrigger((n) => n + 1)
   }
 
   return (
@@ -58,7 +105,7 @@ export default function MainDashboard() {
         <button
           className="btn"
           style={{ fontSize: '1rem', padding: '0.6rem 1.25rem' }}
-          onClick={() => setIsModalOpen(true)}
+          onClick={openCreateModal}
         >
           + Add Transaction
         </button>
@@ -120,6 +167,22 @@ export default function MainDashboard() {
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.bank_name} ({a.account_number})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>User / Contact</label>
+            <select
+              className="select"
+              value={filters.person_id}
+              onChange={(e) => handleFilterChange('person_id', e.target.value)}
+            >
+              <option value="">All Users</option>
+              {persons.map((p) => (
+                <option key={p.person.id} value={p.person.id}>
+                  {p.person.name}
                 </option>
               ))}
             </select>
@@ -188,13 +251,17 @@ export default function MainDashboard() {
               </div>
             </div>
             <div className="card">
-              <div className="card-title">Total Owed by Others</div>
+              <div className="card-title">
+                {filters.person_id ? 'They Owe Me (Selected User)' : 'Total Owed by Others'}
+              </div>
               <div className="card-value" style={{ color: 'var(--primary)' }}>
                 {formatAmount(data.kpis.total_owes_by_others)}
               </div>
             </div>
             <div className="card">
-              <div className="card-title">Total I Owe Others</div>
+              <div className="card-title">
+                {filters.person_id ? 'I Owe (Selected User)' : 'Total I Owe Others'}
+              </div>
               <div className="card-value" style={{ color: 'var(--warning)' }}>
                 {formatAmount(data.kpis.total_i_owe_others)}
               </div>
@@ -270,53 +337,27 @@ export default function MainDashboard() {
               )}
             </div>
           </div>
-
-          {/* Recent Filtered Transactions */}
-          <div className="card">
-            <h2 style={{ fontSize: '1.1rem', marginBottom: '1rem' }}>Recent Matching Transactions</h2>
-            <div className="table-container">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Description</th>
-                    <th>Category</th>
-                    <th>Paid By</th>
-                    <th>Amount</th>
-                    <th>My Share</th>
-                    <th>Splits</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.recent_transactions.map((tx) => (
-                    <tr key={tx.id}>
-                      <td>{tx.transaction_at.substring(0, 10)}</td>
-                      <td>{tx.description}</td>
-                      <td>
-                        <span className="badge badge-neutral">{tx.category_name}</span>
-                      </td>
-                      <td>{tx.paid_by_person_name || 'Self'}</td>
-                      <td style={{ fontWeight: 600, color: tx.type === 'INCOME' ? 'var(--success)' : 'inherit' }}>
-                        {tx.type === 'INCOME' ? '+' : '-'}{formatAmount(tx.amount)}
-                      </td>
-                      <td>{formatAmount(tx.my_share_amount)}</td>
-                      <td>
-                        {tx.splits.length > 0
-                          ? tx.splits.map((s) => `${s.person_name} (${formatAmount(s.share_amount)})`).join(', ')
-                          : 'None'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
         </>
       )}
 
-      {/* Floating Action Button (FAB) for fast mobile/desktop creation */}
+      {/* Interactive Filterable & Sortable Transactions Table */}
+      <div className="card">
+        <h2 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>Matching Transactions</h2>
+        <TransactionTable
+          baseFilters={tableBaseFilters}
+          categories={categories}
+          accounts={accounts}
+          persons={persons}
+          onEdit={openEditModal}
+          onDeleted={handleTransactionChanged}
+          refreshTrigger={refreshTrigger}
+          pageSize={20}
+        />
+      </div>
+
+      {/* Floating Action Button (FAB) */}
       <button
-        onClick={() => setIsModalOpen(true)}
+        onClick={openCreateModal}
         style={{
           position: 'fixed',
           bottom: '2rem',
@@ -341,11 +382,12 @@ export default function MainDashboard() {
         +
       </button>
 
-      {/* Reusable Transaction Creation Modal */}
+      {/* Reusable Transaction Create/Edit Modal */}
       <TransactionModal
         isOpen={isModalOpen}
+        initialData={editingTx}
         onClose={() => setIsModalOpen(false)}
-        onSuccess={loadDashboard}
+        onSuccess={handleTransactionChanged}
       />
     </div>
   )

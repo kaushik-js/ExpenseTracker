@@ -11,9 +11,10 @@ export default function PersonDashboard() {
   const [accounts, setAccounts] = useState([])
   const [loading, setLoading] = useState(true)
 
-  // New Person Modal
-  const [isNewPersonModalOpen, setIsNewPersonModalOpen] = useState(false)
-  const [newPersonData, setNewPersonData] = useState({ name: '', phone: '', email: '', notes: '' })
+  // Add / Edit Person Modal
+  const [isPersonModalOpen, setIsPersonModalOpen] = useState(false)
+  const [editingPersonId, setEditingPersonId] = useState(null)
+  const [personFormData, setPersonFormData] = useState({ name: '', phone: '', email: '', notes: '' })
 
   // Settlement Modal
   const [isSettleModalOpen, setIsSettleModalOpen] = useState(false)
@@ -50,12 +51,53 @@ export default function PersonDashboard() {
       .catch((err) => alert(err.message))
   }
 
-  const handleCreatePerson = async (e) => {
+  const openCreatePersonModal = () => {
+    setEditingPersonId(null)
+    setPersonFormData({ name: '', phone: '', email: '', notes: '' })
+    setIsPersonModalOpen(true)
+  }
+
+  const openEditPersonModal = (e, personObj) => {
+    e.stopPropagation()
+    setEditingPersonId(personObj.id)
+    setPersonFormData({
+      name: personObj.name || '',
+      phone: personObj.phone || '',
+      email: personObj.email || '',
+      notes: personObj.notes || '',
+    })
+    setIsPersonModalOpen(true)
+  }
+
+  const handlePersonSubmit = async (e) => {
     e.preventDefault()
     try {
-      await api.createPerson(newPersonData)
-      setIsNewPersonModalOpen(false)
-      setNewPersonData({ name: '', phone: '', email: '', notes: '' })
+      if (editingPersonId) {
+        await api.updatePerson(editingPersonId, personFormData)
+        if (selectedPersonId === editingPersonId) {
+          selectPerson(editingPersonId)
+        }
+      } else {
+        await api.createPerson(personFormData)
+      }
+      setIsPersonModalOpen(false)
+      setPersonFormData({ name: '', phone: '', email: '', notes: '' })
+      setEditingPersonId(null)
+      loadPersons()
+    } catch (err) {
+      alert(err.message)
+    }
+  }
+
+  const handleDeletePerson = async (e, personObj) => {
+    e.stopPropagation()
+    if (!confirm(`Delete contact "${personObj.name}"?`)) return
+    try {
+      await api.deletePerson(personObj.id)
+      if (selectedPersonId === personObj.id) {
+        setSelectedPersonId(null)
+        setPersonDashboard(null)
+      }
       loadPersons()
     } catch (err) {
       alert(err.message)
@@ -98,10 +140,10 @@ export default function PersonDashboard() {
         <div>
           <h1>Persons &amp; Split Tracking</h1>
           <p style={{ color: 'var(--text-muted)' }}>
-            Track who owes you and whom you owe in <strong>{currencySymbol}</strong>.
+            Manage contacts, track who owes whom, and settle balances in <strong>{currencySymbol}</strong>.
           </p>
         </div>
-        <button className="btn" onClick={() => setIsNewPersonModalOpen(true)}>
+        <button className="btn" onClick={openCreatePersonModal}>
           + Add Contact
         </button>
       </div>
@@ -119,44 +161,62 @@ export default function PersonDashboard() {
             />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {persons.map((p) => {
-              const isSelected = selectedPersonId === p.person.id
-              const net = p.net_balance
-              return (
-                <div
-                  key={p.person.id}
-                  className="card"
-                  style={{
-                    cursor: 'pointer',
-                    borderColor: isSelected ? 'var(--primary)' : 'var(--border)',
-                    boxShadow: isSelected ? '0 0 0 2px rgba(79,70,229,0.2)' : 'none',
-                  }}
-                  onClick={() => selectPerson(p.person.id)}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>{p.person.name}</h3>
-                      {p.person.phone && (
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{p.person.phone}</p>
-                      )}
-                    </div>
-                    <div>
-                      {p.status === 'OWES_ME' && (
-                        <span className="badge badge-success">Owes Me: {formatAmount(net)}</span>
-                      )}
-                      {p.status === 'I_OWE' && (
-                        <span className="badge badge-danger">I Owe: {formatAmount(Math.abs(net))}</span>
-                      )}
-                      {p.status === 'SETTLED' && (
-                        <span className="badge badge-neutral">Settled ({formatAmount(0)})</span>
-                      )}
+          {loading ? (
+            <p>Loading contacts...</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {persons.map((p) => {
+                const isSelected = selectedPersonId === p.person.id
+                const net = p.net_balance
+                return (
+                  <div
+                    key={p.person.id}
+                    className="card"
+                    style={{
+                      cursor: 'pointer',
+                      borderColor: isSelected ? 'var(--primary)' : 'var(--border)',
+                      boxShadow: isSelected ? '0 0 0 2px rgba(79,70,229,0.2)' : 'none',
+                    }}
+                    onClick={() => selectPerson(p.person.id)}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                      <div>
+                        <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>{p.person.name}</h3>
+                        {p.person.phone && (
+                          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{p.person.phone}</p>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        {p.status === 'OWES_ME' && (
+                          <span className="badge badge-success">Owes Me: {formatAmount(net)}</span>
+                        )}
+                        {p.status === 'I_OWE' && (
+                          <span className="badge badge-danger">I Owe: {formatAmount(Math.abs(net))}</span>
+                        )}
+                        {p.status === 'SETTLED' && (
+                          <span className="badge badge-neutral">Settled ({formatAmount(0)})</span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={(e) => openEditPersonModal(e, p.person)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={(e) => handleDeletePerson(e, p.person)}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )
-            })}
-          </div>
+                )
+              })}
+            </div>
+          )}
         </div>
 
         {/* Right Column: Person Dashboard & Ledger */}
@@ -172,9 +232,9 @@ export default function PersonDashboard() {
                       Shared transactions &amp; settlements
                     </p>
                   </div>
-                  <div>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                     {personDashboard.summary.net_balance !== 0 && (
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <>
                         <button
                           className="btn btn-success btn-sm"
                           onClick={() => handleOpenSettleModal('FULL')}
@@ -187,8 +247,14 @@ export default function PersonDashboard() {
                         >
                           Custom Settle
                         </button>
-                      </div>
+                      </>
                     )}
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={(e) => openEditPersonModal(e, personDashboard.person)}
+                    >
+                      Edit Profile
+                    </button>
                   </div>
                 </div>
 
@@ -286,25 +352,25 @@ export default function PersonDashboard() {
         </div>
       </div>
 
-      {/* New Person Modal */}
-      {isNewPersonModalOpen && (
+      {/* Add / Edit Person Modal */}
+      {isPersonModalOpen && (
         <div className="modal-overlay">
           <div className="modal-box">
             <div className="modal-header">
-              <h2 className="modal-title">Add Contact</h2>
-              <button className="close-btn" onClick={() => setIsNewPersonModalOpen(false)}>
+              <h2 className="modal-title">{editingPersonId ? 'Modify Contact' : 'Add Contact'}</h2>
+              <button className="close-btn" onClick={() => setIsPersonModalOpen(false)}>
                 &times;
               </button>
             </div>
-            <form onSubmit={handleCreatePerson}>
+            <form onSubmit={handlePersonSubmit}>
               <div style={{ marginBottom: '0.75rem' }}>
                 <label className="card-title">Full Name</label>
                 <input
                   type="text"
                   className="input"
                   required
-                  value={newPersonData.name}
-                  onChange={(e) => setNewPersonData({ ...newPersonData, name: e.target.value })}
+                  value={personFormData.name}
+                  onChange={(e) => setPersonFormData({ ...personFormData, name: e.target.value })}
                 />
               </div>
               <div style={{ marginBottom: '0.75rem' }}>
@@ -312,8 +378,8 @@ export default function PersonDashboard() {
                 <input
                   type="text"
                   className="input"
-                  value={newPersonData.phone}
-                  onChange={(e) => setNewPersonData({ ...newPersonData, phone: e.target.value })}
+                  value={personFormData.phone}
+                  onChange={(e) => setPersonFormData({ ...personFormData, phone: e.target.value })}
                 />
               </div>
               <div style={{ marginBottom: '0.75rem' }}>
@@ -321,8 +387,8 @@ export default function PersonDashboard() {
                 <input
                   type="email"
                   className="input"
-                  value={newPersonData.email}
-                  onChange={(e) => setNewPersonData({ ...newPersonData, email: e.target.value })}
+                  value={personFormData.email}
+                  onChange={(e) => setPersonFormData({ ...personFormData, email: e.target.value })}
                 />
               </div>
               <div style={{ marginBottom: '1.25rem' }}>
@@ -330,16 +396,16 @@ export default function PersonDashboard() {
                 <input
                   type="text"
                   className="input"
-                  value={newPersonData.notes}
-                  onChange={(e) => setNewPersonData({ ...newPersonData, notes: e.target.value })}
+                  value={personFormData.notes}
+                  onChange={(e) => setPersonFormData({ ...personFormData, notes: e.target.value })}
                 />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setIsNewPersonModalOpen(false)}>
+                <button type="button" className="btn btn-secondary" onClick={() => setIsPersonModalOpen(false)}>
                   Cancel
                 </button>
                 <button type="submit" className="btn">
-                  Save Contact
+                  {editingPersonId ? 'Save Changes' : 'Save Contact'}
                 </button>
               </div>
             </form>

@@ -2,37 +2,87 @@ import sqlite3
 from typing import Any
 
 
-def get_dashboard_totals(
-    conn: sqlite3.Connection,
+def _build_dashboard_filters(
+    tx_type: str | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
     category_id: int | None = None,
     bank_account_id: int | None = None,
-) -> dict[str, float]:
+    person_id: int | None = None,
+    debt_filter: str | None = None,
+    include_type_filter: bool = True,
+) -> tuple[str, list[Any]]:
     conditions = ["1=1"]
     params: list[Any] = []
 
+    if include_type_filter and tx_type and tx_type != "ALL":
+        conditions.append("t.type = ?")
+        params.append(tx_type)
     if start_date:
-        conditions.append("transaction_at >= ?")
+        conditions.append("t.transaction_at >= ?")
         params.append(start_date)
     if end_date:
-        conditions.append("transaction_at <= ?")
-        params.append(end_date)
+        end_val = f"{end_date}T23:59:59Z" if len(end_date) == 10 else end_date
+        conditions.append("t.transaction_at <= ?")
+        params.append(end_val)
     if category_id is not None:
-        conditions.append("category_id = ?")
+        conditions.append("t.category_id = ?")
         params.append(category_id)
     if bank_account_id is not None:
-        conditions.append("bank_account_id = ?")
+        conditions.append("t.bank_account_id = ?")
         params.append(bank_account_id)
+    if person_id is not None:
+        conditions.append(
+            """(
+                t.paid_by_person_id = ?
+                OR EXISTS (
+                    SELECT 1 FROM transaction_splits s
+                    WHERE s.transaction_id = t.id AND s.person_id = ?
+                )
+            )"""
+        )
+        params.extend([person_id, person_id])
 
-    where_clause = " AND ".join(conditions)
+    if debt_filter == "OWES_BY":
+        conditions.append(
+            """(
+                t.paid_by_person_id IS NULL
+                AND EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
+            )"""
+        )
+    elif debt_filter == "I_OWES":
+        conditions.append("(t.paid_by_person_id IS NOT NULL AND t.my_share_amount > 0)")
+
+    return " AND ".join(conditions), params
+
+
+def get_dashboard_totals(
+    conn: sqlite3.Connection,
+    tx_type: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    category_id: int | None = None,
+    bank_account_id: int | None = None,
+    person_id: int | None = None,
+    debt_filter: str | None = None,
+) -> dict[str, float]:
+    where_clause, params = _build_dashboard_filters(
+        tx_type=tx_type,
+        start_date=start_date,
+        end_date=end_date,
+        category_id=category_id,
+        bank_account_id=bank_account_id,
+        person_id=person_id,
+        debt_filter=debt_filter,
+        include_type_filter=True,
+    )
 
     cursor = conn.execute(
         f"""
         SELECT
-            ROUND(COALESCE(SUM(CASE WHEN type = 'INCOME'  THEN amount ELSE 0.0 END), 0.0), 2) AS total_income,
-            ROUND(COALESCE(SUM(CASE WHEN type = 'EXPENSE' THEN amount ELSE 0.0 END), 0.0), 2) AS total_expense
-        FROM transactions
+            ROUND(COALESCE(SUM(CASE WHEN t.type = 'INCOME'  THEN t.amount ELSE 0.0 END), 0.0), 2) AS total_income,
+            ROUND(COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0.0 END), 0.0), 2) AS total_expense
+        FROM transactions t
         WHERE {where_clause}
         """,
         params,
@@ -52,47 +102,31 @@ def get_dashboard_totals(
 def get_time_series(
     conn: sqlite3.Connection,
     granularity: str = "monthly",
+    tx_type: str | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
     category_id: int | None = None,
     bank_account_id: int | None = None,
+    person_id: int | None = None,
     debt_filter: str | None = None,
 ) -> list[dict[str, Any]]:
-    # SQLite strftime format based on granularity
     if granularity == "daily":
         date_expr = "strftime('%Y-%m-%d', t.transaction_at)"
     elif granularity == "yearly":
         date_expr = "strftime('%Y', t.transaction_at)"
-    else:  # monthly default
+    else:
         date_expr = "strftime('%Y-%m', t.transaction_at)"
 
-    conditions = ["1=1"]
-    params: list[Any] = []
-
-    if start_date:
-        conditions.append("t.transaction_at >= ?")
-        params.append(start_date)
-    if end_date:
-        conditions.append("t.transaction_at <= ?")
-        params.append(end_date)
-    if category_id is not None:
-        conditions.append("t.category_id = ?")
-        params.append(category_id)
-    if bank_account_id is not None:
-        conditions.append("t.bank_account_id = ?")
-        params.append(bank_account_id)
-
-    if debt_filter == "OWES_BY":
-        conditions.append(
-            """(
-                t.paid_by_person_id IS NULL
-                AND EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-            )"""
-        )
-    elif debt_filter == "I_OWES":
-        conditions.append("(t.paid_by_person_id IS NOT NULL AND t.my_share_amount > 0)")
-
-    where_clause = " AND ".join(conditions)
+    where_clause, params = _build_dashboard_filters(
+        tx_type=tx_type,
+        start_date=start_date,
+        end_date=end_date,
+        category_id=category_id,
+        bank_account_id=bank_account_id,
+        person_id=person_id,
+        debt_filter=debt_filter,
+        include_type_filter=True,
+    )
 
     cursor = conn.execute(
         f"""
@@ -129,24 +163,22 @@ def get_category_breakdown(
     conn: sqlite3.Connection,
     start_date: str | None = None,
     end_date: str | None = None,
+    category_id: int | None = None,
     bank_account_id: int | None = None,
+    person_id: int | None = None,
+    debt_filter: str | None = None,
 ) -> list[dict[str, Any]]:
-    conditions = ["t.type = 'EXPENSE'"]
-    params: list[Any] = []
+    base_where, params = _build_dashboard_filters(
+        start_date=start_date,
+        end_date=end_date,
+        category_id=category_id,
+        bank_account_id=bank_account_id,
+        person_id=person_id,
+        debt_filter=debt_filter,
+        include_type_filter=False,
+    )
+    where_clause = f"t.type = 'EXPENSE' AND {base_where}"
 
-    if start_date:
-        conditions.append("t.transaction_at >= ?")
-        params.append(start_date)
-    if end_date:
-        conditions.append("t.transaction_at <= ?")
-        params.append(end_date)
-    if bank_account_id is not None:
-        conditions.append("t.bank_account_id = ?")
-        params.append(bank_account_id)
-
-    where_clause = " AND ".join(conditions)
-
-    # 1. Total expense for percentage calculation
     tot_cursor = conn.execute(
         f"""
         SELECT ROUND(COALESCE(SUM(t.amount), 0.0), 2) AS grand_total

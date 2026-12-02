@@ -53,8 +53,6 @@ class TransactionService:
         if not bank_account_id or paid_by_person_id is not None:
             return
 
-        # Normal effect: EXPENSE debits (-), INCOME credits (+)
-        # Reversal effect: EXPENSE credits (+), INCOME debits (-)
         multiplier = -1.0 if is_reversal else 1.0
         delta = -amount if tx_type == "EXPENSE" else amount
         account_repo.adjust_balance(conn, bank_account_id, round(delta * multiplier, 2))
@@ -114,11 +112,22 @@ class TransactionService:
         tx_type: str | None = None,
         category_id: int | None = None,
         bank_account_id: int | None = None,
+        bank_filter: str | None = None,
         person_id: int | None = None,
+        paid_by: str | None = None,
+        split_person_id: int | None = None,
+        has_splits: str | None = None,
         debt_filter: str | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
+        date_query: str | None = None,
         search_query: str | None = None,
+        min_amount: float | None = None,
+        max_amount: float | None = None,
+        min_my_share: float | None = None,
+        max_my_share: float | None = None,
+        sort_by: str = "transaction_at",
+        sort_order: str = "desc",
         page: int = 1,
         limit: int = 50,
     ) -> TransactionListResponse:
@@ -128,11 +137,22 @@ class TransactionService:
             tx_type=tx_type,
             category_id=category_id,
             bank_account_id=bank_account_id,
+            bank_filter=bank_filter,
             person_id=person_id,
+            paid_by=paid_by,
+            split_person_id=split_person_id,
+            has_splits=has_splits,
             debt_filter=debt_filter,
             start_date=start_date,
             end_date=end_date,
+            date_query=date_query,
             search_query=search_query,
+            min_amount=min_amount,
+            max_amount=max_amount,
+            min_my_share=min_my_share,
+            max_my_share=max_my_share,
+            sort_by=sort_by,
+            sort_order=sort_order,
             limit=limit,
             offset=offset,
         )
@@ -158,7 +178,8 @@ class TransactionService:
             if not existing:
                 raise AppError("TRANSACTION_NOT_FOUND", f"Transaction with ID {tx_id} not found.", 404)
 
-            # Determine new values with fallback to existing
+            fields_set = data.model_fields_set
+
             new_type = data.type if data.type is not None else existing["type"]
             new_amount = round(data.amount, 2) if data.amount is not None else float(existing["amount"])
             new_my_share = (
@@ -170,16 +191,18 @@ class TransactionService:
             new_tx_at = data.transaction_at if data.transaction_at is not None else existing["transaction_at"]
             new_cat_id = data.category_id if data.category_id is not None else existing["category_id"]
             new_bank_id = (
-                data.bank_account_id if data.bank_account_id is not None else existing["bank_account_id"]
+                data.bank_account_id if "bank_account_id" in fields_set else existing["bank_account_id"]
             )
             new_paid_by = (
-                data.paid_by_person_id if data.paid_by_person_id is not None else existing["paid_by_person_id"]
+                data.paid_by_person_id if "paid_by_person_id" in fields_set else existing["paid_by_person_id"]
             )
 
             # Splits validation
             splits_data = None
             if data.splits is not None:
                 split_pids = [s.person_id for s in data.splits]
+                if len(split_pids) != len(set(split_pids)):
+                    raise AppError("INVALID_SPLITS", "Duplicate person_id found in splits list.", 400)
                 split_total = round(sum(s.share_amount for s in data.splits), 2)
                 if new_paid_by is None:
                     if abs(round(new_my_share + split_total, 2) - new_amount) > 0.01:
@@ -189,6 +212,14 @@ class TransactionService:
                             400,
                         )
                 else:
+                    if new_type != "EXPENSE":
+                        raise AppError("INVALID_SPLITS", "Only EXPENSE transactions can be paid by another person.", 400)
+                    if new_paid_by in split_pids:
+                        raise AppError(
+                            "INVALID_SPLITS",
+                            "The person who paid the full bill cannot also be listed in splits as owing a share.",
+                            400,
+                        )
                     if round(new_my_share + split_total, 2) > new_amount + 0.01:
                         raise AppError(
                             "INVALID_SPLITS",
@@ -252,7 +283,6 @@ class TransactionService:
             if not existing:
                 raise AppError("TRANSACTION_NOT_FOUND", f"Transaction with ID {tx_id} not found.", 404)
 
-            # Reverse bank balance effect
             TransactionService._apply_bank_balance_delta(
                 conn,
                 bank_account_id=existing["bank_account_id"],

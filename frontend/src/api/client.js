@@ -47,6 +47,7 @@ export const api = {
   // Persons
   getPersons: (query = '') => apiRequest(`/persons${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   createPerson: (data) => apiRequest('/persons', { method: 'POST', body: JSON.stringify(data) }),
+  updatePerson: (id, data) => apiRequest(`/persons/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   getPersonDashboard: (id) => apiRequest(`/persons/${id}/dashboard`),
   deletePerson: (id) => apiRequest(`/persons/${id}`, { method: 'DELETE' }),
 

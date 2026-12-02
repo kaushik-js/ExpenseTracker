@@ -76,3 +76,12 @@ def test_dashboard_analytics_and_filters(client):
     dash_owes = client.get("/api/v1/dashboard?debt_filter=OWES_BY").json()
     assert len(dash_owes["recent_transactions"]) == 1
     assert dash_owes["recent_transactions"][0]["description"] == "Dinner"
+
+    # Filter by person_id = frank_id
+    dash_frank = client.get(f"/api/v1/dashboard?person_id={frank_id}").json()
+    assert dash_frank["kpis"]["total_income"] == 0.0
+    assert dash_frank["kpis"]["total_expense"] == 1200.00
+    assert dash_frank["kpis"]["total_owes_by_others"] == 600.00
+    assert dash_frank["kpis"]["total_i_owe_others"] == 0.0
+    assert len(dash_frank["recent_transactions"]) == 1
+    assert dash_frank["recent_transactions"][0]["description"] == "Dinner"

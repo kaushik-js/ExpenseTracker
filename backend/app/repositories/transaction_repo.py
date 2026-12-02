@@ -2,6 +2,19 @@ import sqlite3
 from typing import Any
 
 
+SORT_COLUMN_MAP = {
+    "transaction_at": "t.transaction_at",
+    "description": "LOWER(t.description)",
+    "category_name": "LOWER(c.name)",
+    "paid_by_person_name": "LOWER(COALESCE(p.name, 'Self'))",
+    "bank_name": "LOWER(COALESCE(b.bank_name, ''))",
+    "amount": "t.amount",
+    "my_share_amount": "t.my_share_amount",
+    "splits_total": "(t.amount - t.my_share_amount)",
+    "type": "t.type",
+}
+
+
 def create_transaction(
     conn: sqlite3.Connection,
     tx_type: str,
@@ -98,11 +111,22 @@ def list_transactions(
     tx_type: str | None = None,
     category_id: int | None = None,
     bank_account_id: int | None = None,
+    bank_filter: str | None = None,
     person_id: int | None = None,
+    paid_by: str | None = None,
+    split_person_id: int | None = None,
+    has_splits: str | None = None,
     debt_filter: str | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
+    date_query: str | None = None,
     search_query: str | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    min_my_share: float | None = None,
+    max_my_share: float | None = None,
+    sort_by: str = "transaction_at",
+    sort_order: str = "desc",
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[sqlite3.Row], int]:
@@ -120,6 +144,8 @@ def list_transactions(
     if bank_account_id is not None:
         conditions.append("t.bank_account_id = ?")
         params.append(bank_account_id)
+    elif bank_filter == "NONE":
+        conditions.append("t.bank_account_id IS NULL")
 
     if person_id is not None:
         conditions.append(
@@ -133,8 +159,33 @@ def list_transactions(
         )
         params.extend([person_id, person_id])
 
+    if paid_by and paid_by != "ALL":
+        if paid_by == "SELF":
+            conditions.append("t.paid_by_person_id IS NULL")
+        elif paid_by == "OTHERS":
+            conditions.append("t.paid_by_person_id IS NOT NULL")
+        elif paid_by.isdigit():
+            conditions.append("t.paid_by_person_id = ?")
+            params.append(int(paid_by))
+        else:
+            conditions.append("COALESCE(p.name, 'Self') LIKE ?")
+            params.append(f"%{paid_by.strip()}%")
+
+    if split_person_id is not None:
+        conditions.append(
+            """EXISTS (
+                SELECT 1 FROM transaction_splits s
+                WHERE s.transaction_id = t.id AND s.person_id = ?
+            )"""
+        )
+        params.append(split_person_id)
+
+    if has_splits == "YES":
+        conditions.append("EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)")
+    elif has_splits == "NO":
+        conditions.append("NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)")
+
     if debt_filter == "OWES_BY":
-        # Transactions where someone owes me (Self paid and splits exist)
         conditions.append(
             """(
                 t.paid_by_person_id IS NULL
@@ -142,7 +193,6 @@ def list_transactions(
             )"""
         )
     elif debt_filter == "I_OWES":
-        # Transactions where I owe someone (Someone else paid and my_share_amount > 0)
         conditions.append("(t.paid_by_person_id IS NOT NULL AND t.my_share_amount > 0)")
 
     if start_date:
@@ -150,21 +200,45 @@ def list_transactions(
         params.append(start_date)
 
     if end_date:
+        end_val = f"{end_date}T23:59:59Z" if len(end_date) == 10 else end_date
         conditions.append("t.transaction_at <= ?")
-        params.append(end_date)
+        params.append(end_val)
+
+    if date_query and date_query.strip():
+        conditions.append("t.transaction_at LIKE ?")
+        params.append(f"{date_query.strip()}%")
 
     if search_query and search_query.strip():
         term = f"%{search_query.strip()}%"
         conditions.append("(t.description LIKE ? OR c.name LIKE ?)")
         params.extend([term, term])
 
+    if min_amount is not None:
+        conditions.append("t.amount >= ?")
+        params.append(min_amount)
+    if max_amount is not None:
+        conditions.append("t.amount <= ?")
+        params.append(max_amount)
+
+    if min_my_share is not None:
+        conditions.append("t.my_share_amount >= ?")
+        params.append(min_my_share)
+    if max_my_share is not None:
+        conditions.append("t.my_share_amount <= ?")
+        params.append(max_my_share)
+
     where_clause = " AND ".join(conditions)
+
+    sort_expr = SORT_COLUMN_MAP.get(sort_by, "t.transaction_at")
+    order_dir = "ASC" if sort_order.lower() == "asc" else "DESC"
 
     count_cursor = conn.execute(
         f"""
         SELECT COUNT(*) AS total
         FROM transactions t
         JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
+        LEFT JOIN persons p ON t.paid_by_person_id = p.id
         WHERE {where_clause}
         """,
         params,
@@ -183,7 +257,7 @@ def list_transactions(
         LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
         LEFT JOIN persons p ON t.paid_by_person_id = p.id
         WHERE {where_clause}
-        ORDER BY t.transaction_at DESC, t.id DESC
+        ORDER BY {sort_expr} {order_dir}, t.id DESC
         LIMIT ? OFFSET ?
         """,
         params + [limit, offset],
@@ -227,7 +301,6 @@ def update_transaction(
         fields.append("category_id = ?")
         values.append(category_id)
 
-    # Note: bank_account_id and paid_by_person_id can be explicitly set to None
     fields.append("bank_account_id = ?")
     values.append(bank_account_id)
 

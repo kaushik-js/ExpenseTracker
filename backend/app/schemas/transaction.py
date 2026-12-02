@@ -38,25 +38,31 @@ class TransactionCreate(TransactionBase):
         if self.paid_by_person_id is None:
             if abs(expected_total - self.amount) > 0.01:
                 raise ValueError(
-                    f"When paid by self, sum of my_share_amount ({self.my_share_amount}) and splits ({split_total}) "
-                    f"must equal total transaction amount ({self.amount})"
+                    f"Your Share ({self.my_share_amount:.2f}) + Split Shares ({split_total:.2f}) = {expected_total:.2f}, "
+                    f"which must equal Total Amount ({self.amount:.2f}) when Paid By is Self."
                 )
         else:
             if expected_total > self.amount + 0.01:
                 raise ValueError(
-                    f"Sum of my_share_amount ({self.my_share_amount}) and splits ({split_total}) "
-                    f"cannot exceed total transaction amount ({self.amount})"
+                    f"Your Share ({self.my_share_amount:.2f}) + Split Shares ({split_total:.2f}) = {expected_total:.2f}, "
+                    f"which cannot exceed Total Amount ({self.amount:.2f})."
                 )
 
         person_ids = [s.person_id for s in self.splits]
         if len(person_ids) != len(set(person_ids)):
-            raise ValueError("Duplicate person_id found in splits list.")
+            raise ValueError(
+                "The same contact cannot be added multiple times in Splits. Please combine or remove duplicate rows."
+            )
 
         if self.paid_by_person_id is not None:
             if self.type != "EXPENSE":
-                raise ValueError("Only EXPENSE transactions can be paid by another person.")
+                raise ValueError(
+                    "An INCOME transaction cannot be marked as paid by another contact. Please select 'Self (I paid)' or switch Type to 'EXPENSE'."
+                )
             if self.paid_by_person_id in person_ids:
-                raise ValueError("The person who paid the full bill cannot also be listed in splits as owing a share.")
+                raise ValueError(
+                    "The contact selected in 'Paid By' cannot also appear in 'Splits' as owing a share."
+                )
 
         return self
 

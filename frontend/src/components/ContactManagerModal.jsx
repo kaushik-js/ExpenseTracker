@@ -10,18 +10,20 @@ export default function ContactManagerModal({ isOpen, onClose, onContactsUpdated
 
   const [editingPersonId, setEditingPersonId] = useState(null)
   const [formData, setFormData] = useState({ name: '', phone: '', email: '', notes: '' })
+  const [modalError, setModalError] = useState(null)
 
   const loadPersons = () => {
     setLoading(true)
     api
       .getPersons(search)
       .then((data) => setPersons(data || []))
-      .catch((err) => alert(err.message))
+      .catch((err) => setModalError(err.message))
       .finally(() => setLoading(false))
   }
 
   useEffect(() => {
     if (isOpen) {
+      setModalError(null)
       loadPersons()
     }
   }, [isOpen, search])
@@ -45,6 +47,7 @@ export default function ContactManagerModal({ isOpen, onClose, onContactsUpdated
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    setModalError(null)
     try {
       let savedPerson
       if (editingPersonId) {
@@ -56,19 +59,20 @@ export default function ContactManagerModal({ isOpen, onClose, onContactsUpdated
       loadPersons()
       if (onContactsUpdated) onContactsUpdated(savedPerson)
     } catch (err) {
-      alert(err.message)
+      setModalError(err.message)
     }
   }
 
   const handleDelete = async (p) => {
     if (!confirm(`Delete contact "${p.person.name}"?`)) return
+    setModalError(null)
     try {
       await api.deletePerson(p.person.id)
       if (editingPersonId === p.person.id) resetForm()
       loadPersons()
       if (onContactsUpdated) onContactsUpdated(null)
     } catch (err) {
-      alert(err.message)
+      setModalError(err.message)
     }
   }
 
@@ -81,6 +85,23 @@ export default function ContactManagerModal({ isOpen, onClose, onContactsUpdated
             &times;
           </button>
         </div>
+
+        {modalError && (
+          <div
+            style={{
+              marginBottom: '0.85rem',
+              padding: '0.75rem',
+              borderRadius: '6px',
+              background: '#fee2e2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              fontSize: '0.88rem',
+              fontWeight: 500,
+            }}
+          >
+            {modalError}
+          </div>
+        )}
 
         {/* Add / Edit Form */}
         <form

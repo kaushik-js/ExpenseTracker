@@ -208,22 +208,26 @@ class TransactionService:
                     if abs(round(new_my_share + split_total, 2) - new_amount) > 0.01:
                         raise AppError(
                             "INVALID_SPLITS",
-                            f"When paid by self, sum of my_share_amount ({new_my_share}) and splits ({split_total}) must equal amount ({new_amount}).",
+                            f"Your Share ({new_my_share:.2f}) + Split Shares ({split_total:.2f}) must equal Total Amount ({new_amount:.2f}) when Paid By is Self.",
                             400,
                         )
                 else:
                     if new_type != "EXPENSE":
-                        raise AppError("INVALID_SPLITS", "Only EXPENSE transactions can be paid by another person.", 400)
+                        raise AppError(
+                            "INVALID_SPLITS",
+                            "An INCOME transaction cannot be marked as paid by another contact. Please select 'Self (I paid)' or switch Type to 'EXPENSE'.",
+                            400,
+                        )
                     if new_paid_by in split_pids:
                         raise AppError(
                             "INVALID_SPLITS",
-                            "The person who paid the full bill cannot also be listed in splits as owing a share.",
+                            "The contact selected in 'Paid By' cannot also appear in 'Splits' as owing a share.",
                             400,
                         )
                     if round(new_my_share + split_total, 2) > new_amount + 0.01:
                         raise AppError(
                             "INVALID_SPLITS",
-                            f"Sum of my_share_amount ({new_my_share}) and splits ({split_total}) cannot exceed amount ({new_amount}).",
+                            f"Your Share ({new_my_share:.2f}) + Split Shares ({split_total:.2f}) cannot exceed Total Amount ({new_amount:.2f}).",
                             400,
                         )
                 splits_data = [s.model_dump() for s in data.splits]

@@ -22,6 +22,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [showQuickAddContact, setShowQuickAddContact] = useState(false)
   const [quickContact, setQuickContact] = useState({ name: '', phone: '', email: '', target: 'SPLIT' })
   const [isContactManagerOpen, setIsContactManagerOpen] = useState(false)
+  const [formError, setFormError] = useState(null)
 
   const [formData, setFormData] = useState({
     type: 'EXPENSE',
@@ -44,6 +45,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   useEffect(() => {
     if (isOpen) {
       setShowQuickAddContact(false)
+      setFormError(null)
       Promise.all([api.getCategories(), api.getAccounts(), api.getPersons()])
         .then(([cats, accs, pers]) => {
           setCategories(cats || [])
@@ -86,8 +88,9 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   if (!isOpen) return null
 
   const handleQuickCreateContact = async () => {
+    setFormError(null)
     if (!quickContact.name.trim()) {
-      alert('Please enter a contact name.')
+      setFormError('Please enter a name before saving the new contact.')
       return
     }
     try {
@@ -114,7 +117,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
       setQuickContact({ name: '', phone: '', email: '', target: 'SPLIT' })
       setShowQuickAddContact(false)
     } catch (err) {
-      alert(err.message)
+      setFormError(err.message)
     }
   }
 
@@ -192,20 +195,59 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    setFormError(null)
+
+    const amount = parseFloat(formData.amount)
+    const myShare = parseFloat(formData.my_share_amount)
+    if (Number.isNaN(amount) || amount <= 0) {
+      setFormError('Total Amount must be greater than 0.')
+      return
+    }
+    if (Number.isNaN(myShare) || myShare < 0) {
+      setFormError('My Share cannot be negative.')
+      return
+    }
+
+    const paidById = formData.paid_by_person_id ? parseInt(formData.paid_by_person_id) : null
+    if (formData.type === 'INCOME' && paidById !== null) {
+      setFormError(
+        "An INCOME transaction cannot be marked as paid by another contact. Select 'Self (I paid)' or switch Type to 'EXPENSE'."
+      )
+      return
+    }
+
+    const parsedSplits = formData.splits.map((s) => ({
+      person_id: parseInt(s.person_id),
+      share_amount: parseFloat(s.share_amount),
+    }))
+    const splitSum = Number(parsedSplits.reduce((acc, s) => acc + (s.share_amount || 0), 0).toFixed(2))
+    const combined = Number((myShare + splitSum).toFixed(2))
+
+    if (paidById === null && Math.abs(combined - amount) > 0.01) {
+      setFormError(
+        `Your Share (${currencySymbol}${myShare.toFixed(2)}) + Split Shares (${currencySymbol}${splitSum.toFixed(2)}) = ${currencySymbol}${combined.toFixed(2)}, which must equal Total Amount (${currencySymbol}${amount.toFixed(2)}). Adjust the shares or click 'Split Equally'.`
+      )
+      return
+    }
+
+    if (paidById !== null && combined > amount + 0.01) {
+      setFormError(
+        `Your Share (${currencySymbol}${myShare.toFixed(2)}) + Split Shares (${currencySymbol}${splitSum.toFixed(2)}) cannot exceed Total Amount (${currencySymbol}${amount.toFixed(2)}).`
+      )
+      return
+    }
+
     try {
       const payload = {
         type: formData.type,
-        amount: parseFloat(formData.amount),
-        my_share_amount: parseFloat(formData.my_share_amount),
+        amount,
+        my_share_amount: myShare,
         description: formData.description,
         transaction_at: new Date(formData.transaction_at).toISOString(),
         category_id: parseInt(formData.category_id),
         bank_account_id: formData.bank_account_id ? parseInt(formData.bank_account_id) : null,
-        paid_by_person_id: formData.paid_by_person_id ? parseInt(formData.paid_by_person_id) : null,
-        splits: formData.splits.map((s) => ({
-          person_id: parseInt(s.person_id),
-          share_amount: parseFloat(s.share_amount),
-        })),
+        paid_by_person_id: paidById,
+        splits: parsedSplits,
       }
 
       if (initialData?.id) {
@@ -217,7 +259,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
       onSuccess()
       onClose()
     } catch (err) {
-      alert(err.message)
+      setFormError(err.message)
     }
   }
 
@@ -235,13 +277,36 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
           </div>
 
           <form onSubmit={handleSubmit}>
+            {formError && (
+              <div
+                style={{
+                  marginBottom: '0.85rem',
+                  padding: '0.75rem',
+                  borderRadius: '6px',
+                  background: '#fee2e2',
+                  border: '1px solid #fecaca',
+                  color: '#991b1b',
+                  fontSize: '0.88rem',
+                  fontWeight: 500,
+                }}
+              >
+                {formError}
+              </div>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
               <div>
                 <label className="card-title">Type</label>
                 <select
                   className="select"
                   value={formData.type}
-                  onChange={(e) => setFormData({ ...formData, type: e.target.value })}
+                  onChange={(e) => {
+                    const nextType = e.target.value
+                    setFormData((prev) => ({
+                      ...prev,
+                      type: nextType,
+                      paid_by_person_id: nextType === 'INCOME' ? '' : prev.paid_by_person_id,
+                    }))
+                  }}
                 >
                   <option value="EXPENSE">EXPENSE</option>
                   <option value="INCOME">INCOME</option>
@@ -365,6 +430,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
               </div>
               <select
                 className="select"
+                disabled={formData.type === 'INCOME'}
                 value={formData.paid_by_person_id}
                 onChange={(e) => setFormData({ ...formData, paid_by_person_id: e.target.value })}
               >
@@ -375,6 +441,11 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                   </option>
                 ))}
               </select>
+              {formData.type === 'INCOME' && (
+                <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                  Income transactions are always recorded as received by Self. Switch Type to EXPENSE if someone else paid.
+                </p>
+              )}
             </div>
 
             {/* Inline Quick Contact Creation */}

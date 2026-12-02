@@ -1,5 +1,60 @@
 const API_BASE = '/api/v1'
 
+const FIELD_LABEL_MAP = {
+  amount: 'Total Amount',
+  my_share_amount: 'My Share',
+  share_amount: 'Split Share Amount',
+  description: 'Description',
+  transaction_at: 'Date & Time',
+  category_id: 'Category',
+  bank_account_id: 'Account / Card',
+  paid_by_person_id: 'Paid By',
+  from_account_id: 'From Account',
+  to_account_id: 'To Account',
+  bank_name: 'Bank / Provider Name',
+  account_number: 'Account Number',
+  bin_retention_days: 'Recycle Bin Retention Days',
+}
+
+function formatValidationLoc(loc) {
+  if (!Array.isArray(loc)) return ''
+  const named = loc.filter(
+    (part) => typeof part === 'string' && !['body', 'query', 'path'].includes(part)
+  )
+  if (named.length === 0) return ''
+  const key = named[named.length - 1]
+  return FIELD_LABEL_MAP[key] || key.replace(/_/g, ' ')
+}
+
+function extractErrorMessage(errorBody, status, statusText) {
+  if (errorBody?.error?.message) {
+    return errorBody.error.message
+  }
+  if (Array.isArray(errorBody?.detail) && errorBody.detail.length > 0) {
+    return errorBody.detail
+      .map((item) => {
+        const cleanMsg = String(item?.msg || 'Invalid input.').replace(/^Value error,\s*/i, '')
+        const field = formatValidationLoc(item?.loc)
+        return field ? `${field}: ${cleanMsg}` : cleanMsg
+      })
+      .join(' ')
+  }
+  if (typeof errorBody?.detail === 'string' && errorBody.detail.trim()) {
+    return errorBody.detail
+  }
+  const statusDefaults = {
+    400: 'Invalid request. Please check the values you entered.',
+    404: 'The requested item could not be found.',
+    409: 'This action conflicts with an existing record.',
+    422: 'Validation failed. Please verify all fields and try again.',
+    500: 'Server error occurred. Please try again shortly.',
+  }
+  return (
+    statusDefaults[status] ||
+    `Request failed (${status}${statusText ? `: ${statusText}` : ''}).`
+  )
+}
+
 export async function apiRequest(path, options = {}) {
   const isFormData = options.body instanceof FormData
   const headers = {
@@ -10,10 +65,15 @@ export async function apiRequest(path, options = {}) {
     ...options,
     headers,
   }
-  const res = await fetch(`${API_BASE}${path}`, config)
+  let res
+  try {
+    res = await fetch(`${API_BASE}${path}`, config)
+  } catch {
+    throw new Error('Unable to connect to the server. Please check your network and try again.')
+  }
   if (!res.ok) {
     const errorBody = await res.json().catch(() => ({}))
-    const msg = errorBody?.error?.message || `Error ${res.status}: ${res.statusText}`
+    const msg = extractErrorMessage(errorBody, res.status, res.statusText)
     throw new Error(msg)
   }
   if (res.status === 204) {

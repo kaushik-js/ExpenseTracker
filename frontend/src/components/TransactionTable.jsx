@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react'
 import { api } from '../api/client'
 import { useCurrency } from '../context/CurrencyContext'
 
+const EMPTY_BASE_FILTERS = {}
+
 const EMPTY_COL_FILTERS = {
   date_query: '',
   q: '',
@@ -17,7 +19,7 @@ const EMPTY_COL_FILTERS = {
 }
 
 export default function TransactionTable({
-  baseFilters = {},
+  baseFilters = EMPTY_BASE_FILTERS,
   categories = [],
   accounts = [],
   persons = [],
@@ -32,19 +34,23 @@ export default function TransactionTable({
   const [totalCount, setTotalCount] = useState(0)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
 
   const [sortBy, setSortBy] = useState('transaction_at')
   const [sortOrder, setSortOrder] = useState('desc')
   const [colFilters, setColFilters] = useState(EMPTY_COL_FILTERS)
 
+  const baseFiltersKey = JSON.stringify(baseFilters)
+
   useEffect(() => {
     setPage(1)
-  }, [baseFilters, colFilters, sortBy, sortOrder])
+  }, [baseFiltersKey, colFilters, sortBy, sortOrder])
 
-  const loadTransactions = () => {
+  const loadTransactions = (isCancelled = () => false) => {
     setLoading(true)
+    const parsedBase = JSON.parse(baseFiltersKey)
     const params = {
-      ...baseFilters,
+      ...parsedBase,
       sort_by: sortBy,
       sort_order: sortOrder,
       page,
@@ -78,19 +84,29 @@ export default function TransactionTable({
     api
       .getTransactions(params)
       .then((res) => {
+        if (isCancelled()) return
         setTransactions(res.items || [])
         setTotalCount(res.total_count || 0)
+        setHasLoadedOnce(true)
       })
-      .catch((err) => alert(err.message))
-      .finally(() => setLoading(false))
+      .catch((err) => {
+        if (!isCancelled()) alert(err.message)
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
   }
 
   useEffect(() => {
+    let cancelled = false
     const timer = setTimeout(() => {
-      loadTransactions()
+      loadTransactions(() => cancelled)
     }, 150)
-    return () => clearTimeout(timer)
-  }, [baseFilters, colFilters, sortBy, sortOrder, page, refreshTrigger])
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [baseFiltersKey, colFilters, sortBy, sortOrder, page, refreshTrigger, pageSize])
 
   const handleSort = (column) => {
     if (sortBy === column) {
@@ -145,6 +161,7 @@ export default function TransactionTable({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
         <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
           Showing {transactions.length} of {totalCount} transaction(s)
+          {loading && hasLoadedOnce ? ' • Updating...' : ''}
         </span>
         {hasActiveColFilters && (
           <button
@@ -332,7 +349,7 @@ export default function TransactionTable({
           </thead>
 
           <tbody>
-            {loading ? (
+            {loading && !hasLoadedOnce ? (
               <tr>
                 <td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
                   Loading transactions...

@@ -197,18 +197,52 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     e.preventDefault()
     setFormError(null)
 
+    if (!formData.category_id) {
+      setFormError('Category is required.')
+      return
+    }
+
     const amount = parseFloat(formData.amount)
     const myShare = parseFloat(formData.my_share_amount)
     if (Number.isNaN(amount) || amount <= 0) {
-      setFormError('Total Amount must be greater than 0.')
+      setFormError('Total Amount is required and must be greater than 0.')
       return
     }
     if (Number.isNaN(myShare) || myShare < 0) {
-      setFormError('My Share cannot be negative.')
+      setFormError('My Share is required and cannot be negative.')
+      return
+    }
+    if (myShare > amount + 0.01) {
+      setFormError(
+        `My Share (${currencySymbol}${myShare.toFixed(2)}) cannot exceed Total Amount (${currencySymbol}${amount.toFixed(2)}).`
+      )
+      return
+    }
+
+    const trimmedDesc = (formData.description || '').trim()
+    if (!trimmedDesc) {
+      setFormError('Description is required and cannot be blank.')
+      return
+    }
+
+    if (!formData.transaction_at || Number.isNaN(new Date(formData.transaction_at).getTime())) {
+      setFormError('Date & Time is required and must be valid.')
       return
     }
 
     const paidById = formData.paid_by_person_id ? parseInt(formData.paid_by_person_id) : null
+    const bankAccountId = formData.bank_account_id ? parseInt(formData.bank_account_id) : null
+    const isBankRequired = formData.type === 'INCOME' || paidById === null
+
+    if (isBankRequired && !bankAccountId) {
+      setFormError(
+        accounts.length === 0
+          ? 'No Bank / Card account exists yet. Please create one in Accounts & Transfers first.'
+          : 'Account / Card Profile is required when Paid By is Self or for Income transactions.'
+      )
+      return
+    }
+
     const parsedSplits =
       formData.type === 'INCOME'
         ? []
@@ -216,7 +250,29 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
             person_id: parseInt(s.person_id),
             share_amount: parseFloat(s.share_amount),
           }))
-    const splitSum = Number(parsedSplits.reduce((acc, s) => acc + (s.share_amount || 0), 0).toFixed(2))
+
+    for (let i = 0; i < parsedSplits.length; i += 1) {
+      if (!parsedSplits[i].person_id) {
+        setFormError(`Please select a contact for split row #${i + 1}.`)
+        return
+      }
+      if (Number.isNaN(parsedSplits[i].share_amount) || parsedSplits[i].share_amount <= 0) {
+        setFormError(`Split share amount for row #${i + 1} must be greater than 0.`)
+        return
+      }
+    }
+
+    const splitPersonIds = parsedSplits.map((s) => s.person_id)
+    if (new Set(splitPersonIds).size !== splitPersonIds.length) {
+      setFormError('The same contact cannot be added twice in Splits. Please combine or remove duplicate rows.')
+      return
+    }
+    if (paidById !== null && splitPersonIds.includes(paidById)) {
+      setFormError("The contact selected in 'Paid By' cannot also appear in 'Splits' as owing a share.")
+      return
+    }
+
+    const splitSum = Number(parsedSplits.reduce((acc, s) => acc + s.share_amount, 0).toFixed(2))
     const combined = Number((myShare + splitSum).toFixed(2))
 
     if (paidById === null && Math.abs(combined - amount) > 0.01) {
@@ -228,7 +284,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
 
     if (paidById !== null && combined > amount + 0.01) {
       setFormError(
-        `Your Share (${currencySymbol}${myShare.toFixed(2)}) + Split Shares (${currencySymbol}${splitSum.toFixed(2)}) cannot exceed Total Amount (${currencySymbol}${amount.toFixed(2)}).`
+        `Your Share (${currencySymbol}${myShare.toFixed(2)}) + Split Shares (${currencySymbol}${splitSum.toFixed(2)}) = ${currencySymbol}${combined.toFixed(2)}, which cannot exceed Total Amount (${currencySymbol}${amount.toFixed(2)}).`
       )
       return
     }
@@ -238,10 +294,10 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
         type: formData.type,
         amount,
         my_share_amount: myShare,
-        description: formData.description,
+        description: trimmedDesc,
         transaction_at: new Date(formData.transaction_at).toISOString(),
         category_id: parseInt(formData.category_id),
-        bank_account_id: formData.bank_account_id ? parseInt(formData.bank_account_id) : null,
+        bank_account_id: bankAccountId,
         paid_by_person_id: paidById,
         splits: parsedSplits,
       }
@@ -272,7 +328,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
             </button>
           </div>
 
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} noValidate>
             {formError && (
               <div
                 style={{
@@ -386,19 +442,35 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                 />
               </div>
               <div>
-                <label className="card-title">Account / Card Profile</label>
+                <label className="card-title">
+                  Account / Card Profile{' '}
+                  {formData.type === 'INCOME' || !formData.paid_by_person_id ? (
+                    <span style={{ color: 'var(--danger)' }}>*</span>
+                  ) : (
+                    '(Optional)'
+                  )}
+                </label>
                 <select
                   className="select"
                   value={formData.bank_account_id}
                   onChange={(e) => setFormData({ ...formData, bank_account_id: e.target.value })}
                 >
-                  <option value="">No account linked</option>
+                  <option value="">
+                    {formData.type === 'INCOME' || !formData.paid_by_person_id
+                      ? '-- Select Account / Card --'
+                      : 'No account linked (Contact Paid)'}
+                  </option>
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.bank_name} ({currencySymbol}{a.current_balance})
                     </option>
                   ))}
                 </select>
+                {accounts.length === 0 && (
+                  <p style={{ fontSize: '0.75rem', color: 'var(--danger)', marginTop: '0.2rem' }}>
+                    Please add an account in the Accounts &amp; Transfers tab first.
+                  </p>
+                )}
               </div>
             </div>
 

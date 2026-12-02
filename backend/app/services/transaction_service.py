@@ -184,6 +184,7 @@ class TransactionService:
 
             fields_set = data.model_fields_set
 
+            # Determine merged final state
             new_type = data.type if data.type is not None else existing["type"]
             new_amount = round(data.amount, 2) if data.amount is not None else float(existing["amount"])
             new_my_share = (
@@ -191,8 +192,8 @@ class TransactionService:
                 if data.my_share_amount is not None
                 else float(existing["my_share_amount"])
             )
-            new_desc = data.description if data.description is not None else existing["description"]
-            new_tx_at = data.transaction_at if data.transaction_at is not None else existing["transaction_at"]
+            new_desc = (data.description if data.description is not None else existing["description"]).strip()
+            new_tx_at = (data.transaction_at if data.transaction_at is not None else existing["transaction_at"]).strip()
             new_cat_id = data.category_id if data.category_id is not None else existing["category_id"]
             new_bank_id = (
                 data.bank_account_id if "bank_account_id" in fields_set else existing["bank_account_id"]
@@ -201,43 +202,71 @@ class TransactionService:
                 data.paid_by_person_id if "paid_by_person_id" in fields_set else existing["paid_by_person_id"]
             )
 
-            # Splits validation
-            splits_data = None
-            if data.splits is not None:
-                split_pids = [s.person_id for s in data.splits]
-                if len(split_pids) != len(set(split_pids)):
-                    raise AppError("INVALID_SPLITS", "Duplicate person_id found in splits list.", 400)
-                split_total = round(sum(s.share_amount for s in data.splits), 2)
-                if new_paid_by is None:
-                    if abs(round(new_my_share + split_total, 2) - new_amount) > 0.01:
-                        raise AppError(
-                            "INVALID_SPLITS",
-                            f"Your Share ({new_my_share:.2f}) + Split Shares ({split_total:.2f}) must equal Total Amount ({new_amount:.2f}) when Paid By is Self.",
-                            400,
-                        )
-                else:
-                    if new_paid_by in split_pids:
-                        raise AppError(
-                            "INVALID_SPLITS",
-                            "The contact selected in 'Paid By' cannot also appear in 'Splits' as owing a share.",
-                            400,
-                        )
-                    if new_type == "INCOME" and len(split_pids) > 0:
-                        raise AppError(
-                            "INVALID_SPLITS",
-                            "Splits are only supported for EXPENSE transactions. Leave Splits empty for INCOME.",
-                            400,
-                        )
-                    if round(new_my_share + split_total, 2) > new_amount + 0.01:
-                        raise AppError(
-                            "INVALID_SPLITS",
-                            f"Your Share ({new_my_share:.2f}) + Split Shares ({split_total:.2f}) cannot exceed Total Amount ({new_amount:.2f}).",
-                            400,
-                        )
-                splits_data = [s.model_dump() for s in data.splits]
+            if not new_desc:
+                raise AppError("INVALID_DESCRIPTION", "Description is required and cannot be blank.", 400)
+
+            if new_my_share > new_amount + 0.01:
+                raise AppError(
+                    "INVALID_AMOUNT",
+                    f"My Share ({new_my_share:.2f}) cannot exceed Total Amount ({new_amount:.2f}).",
+                    400,
+                )
+
+            if (new_type == "INCOME" or new_paid_by is None) and new_bank_id is None:
+                raise AppError(
+                    "ACCOUNT_REQUIRED",
+                    "Account / Card is required when Paid By is Self or for Income transactions.",
+                    400,
+                )
+
+            existing_splits = transaction_repo.get_splits_for_transaction(conn, tx_id)
+            effective_splits = (
+                [s.model_dump() for s in data.splits]
+                if data.splits is not None
+                else [{"person_id": s["person_id"], "share_amount": s["share_amount"]} for s in existing_splits]
+            )
+            split_pids = [s["person_id"] for s in effective_splits]
+
+            if len(split_pids) != len(set(split_pids)):
+                raise AppError(
+                    "INVALID_SPLITS",
+                    "The same contact cannot be added multiple times in Splits. Please combine or remove duplicate rows.",
+                    400,
+                )
+
+            if new_type == "INCOME" and len(effective_splits) > 0:
+                raise AppError(
+                    "INVALID_SPLITS",
+                    "Splits are only supported for EXPENSE transactions. Remove Splits before switching Type to INCOME.",
+                    400,
+                )
+
+            if new_paid_by is not None and new_paid_by in split_pids:
+                raise AppError(
+                    "INVALID_SPLITS",
+                    "The contact selected in 'Paid By' cannot also appear in 'Splits' as owing a share.",
+                    400,
+                )
+
+            split_total = round(sum(float(s["share_amount"]) for s in effective_splits), 2)
+            combined = round(new_my_share + split_total, 2)
+
+            if new_paid_by is None:
+                if abs(combined - new_amount) > 0.01:
+                    raise AppError(
+                        "INVALID_SPLITS",
+                        f"Your Share ({new_my_share:.2f}) + Split Shares ({split_total:.2f}) = {combined:.2f}, which must equal Total Amount ({new_amount:.2f}) when Paid By is Self.",
+                        400,
+                    )
             else:
-                existing_splits = transaction_repo.get_splits_for_transaction(conn, tx_id)
-                split_pids = [s["person_id"] for s in existing_splits]
+                if combined > new_amount + 0.01:
+                    raise AppError(
+                        "INVALID_SPLITS",
+                        f"Your Share ({new_my_share:.2f}) + Split Shares ({split_total:.2f}) = {combined:.2f}, which cannot exceed Total Amount ({new_amount:.2f}).",
+                        400,
+                    )
+
+            splits_data = [s.model_dump() for s in data.splits] if data.splits is not None else None
 
             TransactionService._validate_foreign_keys(
                 conn, new_cat_id, new_bank_id, new_paid_by, split_pids

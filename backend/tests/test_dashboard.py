@@ -1,5 +1,9 @@
 def test_dashboard_analytics_and_filters(client):
-    # Setup transactions across dates, types, and splits
+    # Setup bank account, person, and transactions across dates, types, and splits
+    acc_id = client.post(
+        "/api/v1/accounts",
+        json={"bank_name": "Main Bank", "account_number": "MB1", "current_balance": 10000.00},
+    ).json()["id"]
     p_res = client.post("/api/v1/persons", json={"name": "Frank"})
     frank_id = p_res.json()["id"]
 
@@ -13,6 +17,7 @@ def test_dashboard_analytics_and_filters(client):
             "description": "November Salary",
             "transaction_at": "2026-11-01T10:00:00Z",
             "category_id": 7,  # Salary
+            "bank_account_id": acc_id,
         },
     )
 
@@ -26,6 +31,7 @@ def test_dashboard_analytics_and_filters(client):
             "description": "Dinner",
             "transaction_at": "2026-11-15T19:00:00Z",
             "category_id": 1,  # Food
+            "bank_account_id": acc_id,
             "splits": [{"person_id": frank_id, "share_amount": 600.00}],
         },
     )
@@ -40,6 +46,7 @@ def test_dashboard_analytics_and_filters(client):
             "description": "Winter Jacket",
             "transaction_at": "2026-11-20T15:00:00Z",
             "category_id": 5,  # Shopping
+            "bank_account_id": acc_id,
         },
     )
 

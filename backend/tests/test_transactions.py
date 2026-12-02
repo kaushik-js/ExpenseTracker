@@ -137,8 +137,8 @@ def test_transaction_clear_fields_on_update_and_column_filter_sort(client):
         },
     ).json()
 
-    # Update transaction: explicitly clear paid_by_person_id to null (Self) and bank_account_id to null
-    upd = client.put(
+    # Trying to clear paid_by_person_id to Self without a bank_account_id must fail with ACCOUNT_REQUIRED
+    bad_clear = client.put(
         f"/api/v1/transactions/{tx['id']}",
         json={
             "paid_by_person_id": None,
@@ -147,13 +147,25 @@ def test_transaction_clear_fields_on_update_and_column_filter_sort(client):
             "splits": [],
         },
     )
+    assert bad_clear.status_code == 400
+    assert bad_clear.json()["error"]["code"] == "ACCOUNT_REQUIRED"
+
+    # Keeping paid_by_person_id=zara_id allows clearing bank_account_id to null
+    upd = client.put(
+        f"/api/v1/transactions/{tx['id']}",
+        json={
+            "bank_account_id": None,
+            "my_share_amount": 500.00,
+            "splits": [],
+        },
+    )
     assert upd.status_code == 200
     upd_data = upd.json()
-    assert upd_data["paid_by_person_id"] is None
+    assert upd_data["paid_by_person_id"] == zara_id
     assert upd_data["bank_account_id"] is None
 
     # Create two more transactions to test column filters & sorting
-    client.post(
+    dinner = client.post(
         "/api/v1/transactions",
         json={
             "type": "EXPENSE",
@@ -165,7 +177,15 @@ def test_transaction_clear_fields_on_update_and_column_filter_sort(client):
             "bank_account_id": acc["id"],
             "splits": [{"person_id": zara_id, "share_amount": 750.00}],
         },
+    ).json()
+
+    # Modifying ONLY amount without updating splits must fail split sum verification
+    bad_mod = client.put(
+        f"/api/v1/transactions/{dinner['id']}",
+        json={"amount": 1600.00},
     )
+    assert bad_mod.status_code == 400
+    assert bad_mod.json()["error"]["code"] == "INVALID_SPLITS"
     client.post(
         "/api/v1/transactions",
         json={

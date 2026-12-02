@@ -16,7 +16,12 @@ def test_category_crud_and_in_use_protection(client):
     assert patch_res.json()["name"] == "Fitness & Health"
     assert patch_res.json()["type"] == "BOTH"
 
-    # 3. Create a transaction using this category
+    # 3. Create a bank account and transaction using this category
+    acc = client.post(
+        "/api/v1/accounts",
+        json={"bank_name": "Test Bank", "account_number": "TB1", "current_balance": 1000.00},
+    ).json()
+
     tx_res = client.post(
         "/api/v1/transactions",
         json={
@@ -26,6 +31,7 @@ def test_category_crud_and_in_use_protection(client):
             "description": "Gym membership",
             "transaction_at": "2026-11-28T10:00:00Z",
             "category_id": cat_id,
+            "bank_account_id": acc["id"],
             "splits": [],
         },
     )

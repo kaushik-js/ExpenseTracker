@@ -1,4 +1,8 @@
 def test_validation_error_messages_are_specific(client):
+    acc = client.post(
+        "/api/v1/accounts",
+        json={"bank_name": "ValBank", "account_number": "VB1", "current_balance": 1000.0},
+    ).json()
     p = client.post("/api/v1/persons", json={"name": "Mohan"}).json()
 
     # 1. INCOME with splits -> specific explanation in error.message
@@ -11,6 +15,7 @@ def test_validation_error_messages_are_specific(client):
             "description": "Invalid split income",
             "transaction_at": "2026-12-02T18:56:00Z",
             "category_id": 1,
+            "bank_account_id": acc["id"],
             "splits": [{"person_id": p["id"], "share_amount": 50.0}],
         },
     )
@@ -30,13 +35,48 @@ def test_validation_error_messages_are_specific(client):
             "description": "Zero",
             "transaction_at": "2026-12-02T18:56:00Z",
             "category_id": 1,
+            "bank_account_id": acc["id"],
             "splits": [],
         },
     )
     assert res_amt.status_code == 422
     assert "Total Amount:" in res_amt.json()["error"]["message"]
 
-    # 3. Split sum mismatch -> includes exact amounts
+    # 3. Missing bank account on Self-paid EXPENSE or INCOME -> specific message
+    res_bank = client.post(
+        "/api/v1/transactions",
+        json={
+            "type": "EXPENSE",
+            "amount": 100.0,
+            "my_share_amount": 100.0,
+            "description": "No bank",
+            "transaction_at": "2026-12-02T18:56:00Z",
+            "category_id": 1,
+            "splits": [],
+        },
+    )
+    assert res_bank.status_code == 422
+    assert "Account / Card is required" in res_bank.json()["error"]["message"]
+
+    # 4. Blank description or invalid date -> specific message
+    res_desc = client.post(
+        "/api/v1/transactions",
+        json={
+            "type": "EXPENSE",
+            "amount": 100.0,
+            "my_share_amount": 100.0,
+            "description": "   ",
+            "transaction_at": "not-a-date",
+            "category_id": 1,
+            "bank_account_id": acc["id"],
+            "splits": [],
+        },
+    )
+    assert res_desc.status_code == 422
+    assert "Description" in res_desc.json()["error"]["message"]
+    assert "Date & Time" in res_desc.json()["error"]["message"]
+
+    # 5. Split sum mismatch -> includes exact amounts
     res_split = client.post(
         "/api/v1/transactions",
         json={
@@ -46,6 +86,7 @@ def test_validation_error_messages_are_specific(client):
             "description": "Snacks",
             "transaction_at": "2026-12-02T18:56:00Z",
             "category_id": 1,
+            "bank_account_id": acc["id"],
             "splits": [{"person_id": p["id"], "share_amount": 50.0}],
         },
     )

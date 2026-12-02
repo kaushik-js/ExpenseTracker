@@ -8,6 +8,7 @@ import BankAccountsPage from './pages/BankAccountsPage.jsx'
 import CategoriesPage from './pages/CategoriesPage.jsx'
 import BackupRestorePage from './pages/BackupRestorePage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
+import RecycleBinPage from './pages/RecycleBinPage.jsx'
 
 function AppNavigation() {
   const { profile, currencySymbol } = useCurrency()
@@ -17,7 +18,7 @@ function AppNavigation() {
       <NavLink to="/" className="navbar-brand">
         ExpenseTracker
       </NavLink>
-      <nav className="nav-links">
+      <nav className="nav-links" style={{ flexWrap: 'wrap' }}>
         <NavLink
           to="/"
           end
@@ -48,6 +49,12 @@ function AppNavigation() {
           className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
         >
           Categories
+        </NavLink>
+        <NavLink
+          to="/bin"
+          className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+        >
+          🗑️ Bin
         </NavLink>
         <NavLink
           to="/backup"
@@ -82,6 +89,7 @@ export default function App() {
             <Route path="/persons" element={<PersonDashboard />} />
             <Route path="/accounts" element={<BankAccountsPage />} />
             <Route path="/categories" element={<CategoriesPage />} />
+            <Route path="/bin" element={<RecycleBinPage />} />
             <Route path="/backup" element={<BackupRestorePage />} />
             <Route path="/profile" element={<ProfilePage />} />
           </Routes>

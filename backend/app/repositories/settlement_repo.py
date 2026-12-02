@@ -26,11 +26,13 @@ def get_settlement_by_id(conn: sqlite3.Connection, settlement_id: int) -> sqlite
     cursor = conn.execute(
         """
         SELECT s.id, s.person_id, p.name AS person_name, s.direction, s.amount,
-               s.bank_account_id, b.bank_name, s.settled_at, s.note, s.created_at
+               CASE WHEN b.deleted_at IS NULL THEN s.bank_account_id ELSE NULL END AS bank_account_id,
+               CASE WHEN b.deleted_at IS NULL THEN b.bank_name ELSE NULL END AS bank_name,
+               s.settled_at, s.note, s.created_at
         FROM settlements s
         JOIN persons p ON s.person_id = p.id
         LEFT JOIN bank_accounts b ON s.bank_account_id = b.id
-        WHERE s.id = ?
+        WHERE s.id = ? AND s.deleted_at IS NULL
         """,
         (settlement_id,),
     )
@@ -42,11 +44,13 @@ def list_settlements(conn: sqlite3.Connection, person_id: int | None = None) -> 
         cursor = conn.execute(
             """
             SELECT s.id, s.person_id, p.name AS person_name, s.direction, s.amount,
-                   s.bank_account_id, b.bank_name, s.settled_at, s.note, s.created_at
+                   CASE WHEN b.deleted_at IS NULL THEN s.bank_account_id ELSE NULL END AS bank_account_id,
+                   CASE WHEN b.deleted_at IS NULL THEN b.bank_name ELSE NULL END AS bank_name,
+                   s.settled_at, s.note, s.created_at
             FROM settlements s
             JOIN persons p ON s.person_id = p.id
             LEFT JOIN bank_accounts b ON s.bank_account_id = b.id
-            WHERE s.person_id = ?
+            WHERE s.deleted_at IS NULL AND s.person_id = ?
             ORDER BY s.settled_at DESC, s.id DESC
             """,
             (person_id,),
@@ -55,10 +59,13 @@ def list_settlements(conn: sqlite3.Connection, person_id: int | None = None) -> 
         cursor = conn.execute(
             """
             SELECT s.id, s.person_id, p.name AS person_name, s.direction, s.amount,
-                   s.bank_account_id, b.bank_name, s.settled_at, s.note, s.created_at
+                   CASE WHEN b.deleted_at IS NULL THEN s.bank_account_id ELSE NULL END AS bank_account_id,
+                   CASE WHEN b.deleted_at IS NULL THEN b.bank_name ELSE NULL END AS bank_name,
+                   s.settled_at, s.note, s.created_at
             FROM settlements s
             JOIN persons p ON s.person_id = p.id
             LEFT JOIN bank_accounts b ON s.bank_account_id = b.id
+            WHERE s.deleted_at IS NULL
             ORDER BY s.settled_at DESC, s.id DESC
             """
         )
@@ -68,5 +75,12 @@ def list_settlements(conn: sqlite3.Connection, person_id: int | None = None) -> 
 def delete_settlement(conn: sqlite3.Connection, settlement_id: int) -> sqlite3.Row | None:
     row = get_settlement_by_id(conn, settlement_id)
     if row:
-        conn.execute("DELETE FROM settlements WHERE id = ?", (settlement_id,))
+        conn.execute(
+            """
+            UPDATE settlements
+            SET deleted_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            WHERE id = ? AND deleted_at IS NULL
+            """,
+            (settlement_id,),
+        )
     return row

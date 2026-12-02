@@ -15,7 +15,8 @@ A full-stack Expense Tracker web application built with **React.js (Vite)**, **P
 
 ## Features
 
-- **User Profile & Currency Preference:** Manage user profile with dynamic currency preference toggling between **Dollar ($)** and **Rupees (₹)**, automatically updating all dashboards, ledgers, and transactions.
+- **User Profile & Currency Preference:** Manage user profile with dynamic currency preference toggling between **Dollar ($)** and **Rupees (₹)**, plus Recycle Bin retention days (`bin_retention_days`, default 7 days).
+- **Unified Recycle Bin:** All deletable entities (transactions, contacts, categories, bank/card accounts, settlements, transfers) move to a unified bin with one-click restore, permanent delete, empty bin, and automatic expiry cleanup after `N` days.
 - **Home Quick-Add Button:** Convenient `+ Add Transaction` buttons directly on the home page (both in header and fixed floating button) for 1-click transaction entry.
 - **Transactions CRUD:** Track income and expenses with date/time, description, category, and optional bank account.
 - **Split Expenses & Person Tracking:** Save contacts, split transactions with multiple people, and track who paid (`Self` vs. another person).

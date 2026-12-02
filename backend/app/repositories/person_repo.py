@@ -25,7 +25,7 @@ def get_person_by_id(conn: sqlite3.Connection, person_id: int) -> sqlite3.Row | 
         """
         SELECT id, name, phone, email, notes, created_at
         FROM persons
-        WHERE id = ?
+        WHERE id = ? AND deleted_at IS NULL
         """,
         (person_id,),
     )
@@ -39,7 +39,7 @@ def search_persons(conn: sqlite3.Connection, query: str | None = None) -> list[s
             """
             SELECT id, name, phone, email, notes, created_at
             FROM persons
-            WHERE name LIKE ? OR phone LIKE ? OR email LIKE ?
+            WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ? OR email LIKE ?)
             ORDER BY name ASC
             """,
             (term, term, term),
@@ -49,6 +49,7 @@ def search_persons(conn: sqlite3.Connection, query: str | None = None) -> list[s
             """
             SELECT id, name, phone, email, notes, created_at
             FROM persons
+            WHERE deleted_at IS NULL
             ORDER BY name ASC
             """
         )
@@ -86,7 +87,7 @@ def update_person(
         f"""
         UPDATE persons
         SET {', '.join(fields)}
-        WHERE id = ?
+        WHERE id = ? AND deleted_at IS NULL
         RETURNING id, name, phone, email, notes, created_at
         """,
         values,
@@ -94,61 +95,96 @@ def update_person(
     return cursor.fetchone()
 
 
+def has_active_person_references(conn: sqlite3.Connection, person_id: int) -> bool:
+    tx_row = conn.execute(
+        """
+        SELECT 1
+        FROM transactions t
+        WHERE t.deleted_at IS NULL
+          AND (
+              t.paid_by_person_id = ?
+              OR EXISTS (
+                  SELECT 1 FROM transaction_splits s
+                  WHERE s.transaction_id = t.id AND s.person_id = ?
+              )
+          )
+        LIMIT 1
+        """,
+        (person_id, person_id),
+    ).fetchone()
+    if tx_row:
+        return True
+
+    settle_row = conn.execute(
+        """
+        SELECT 1
+        FROM settlements
+        WHERE deleted_at IS NULL AND person_id = ?
+        LIMIT 1
+        """,
+        (person_id,),
+    ).fetchone()
+    return settle_row is not None
+
+
 def delete_person(conn: sqlite3.Connection, person_id: int) -> bool:
-    cursor = conn.execute("DELETE FROM persons WHERE id = ?", (person_id,))
+    cursor = conn.execute(
+        """
+        UPDATE persons
+        SET deleted_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        WHERE id = ? AND deleted_at IS NULL
+        """,
+        (person_id,),
+    )
     return cursor.rowcount > 0
 
 
 def get_person_balance_breakdown(conn: sqlite3.Connection, person_id: int) -> dict[str, float]:
-    # 1. Total they owe me (Self paid, person is in splits)
+    # 1. Total they owe me (Self paid, person is in splits, active transaction)
     cursor1 = conn.execute(
         """
         SELECT ROUND(COALESCE(SUM(s.share_amount), 0.0), 2) AS total
         FROM transaction_splits s
         JOIN transactions t ON s.transaction_id = t.id
-        WHERE t.paid_by_person_id IS NULL AND s.person_id = ?
+        WHERE t.deleted_at IS NULL AND t.paid_by_person_id IS NULL AND s.person_id = ?
         """,
         (person_id,),
     )
     they_owe_me = float(cursor1.fetchone()["total"])
 
-    # 2. Total I owe them (Person paid, my share is my_share_amount)
+    # 2. Total I owe them (Person paid, my share is my_share_amount, active transaction)
     cursor2 = conn.execute(
         """
         SELECT ROUND(COALESCE(SUM(t.my_share_amount), 0.0), 2) AS total
         FROM transactions t
-        WHERE t.paid_by_person_id = ?
+        WHERE t.deleted_at IS NULL AND t.paid_by_person_id = ?
         """,
         (person_id,),
     )
     i_owe_them = float(cursor2.fetchone()["total"])
 
-    # 3. Settled by them (Received from person)
+    # 3. Settled by them (Received from person, active settlement)
     cursor3 = conn.execute(
         """
         SELECT ROUND(COALESCE(SUM(amount), 0.0), 2) AS total
         FROM settlements
-        WHERE person_id = ? AND direction = 'RECEIVED_FROM_PERSON'
+        WHERE deleted_at IS NULL AND person_id = ? AND direction = 'RECEIVED_FROM_PERSON'
         """,
         (person_id,),
     )
     settled_by_them = float(cursor3.fetchone()["total"])
 
-    # 4. Settled by me (Paid to person)
+    # 4. Settled by me (Paid to person, active settlement)
     cursor4 = conn.execute(
         """
         SELECT ROUND(COALESCE(SUM(amount), 0.0), 2) AS total
         FROM settlements
-        WHERE person_id = ? AND direction = 'PAID_TO_PERSON'
+        WHERE deleted_at IS NULL AND person_id = ? AND direction = 'PAID_TO_PERSON'
         """,
         (person_id,),
     )
     settled_by_me = float(cursor4.fetchone()["total"])
 
-    # Net balance formula:
-    # Net > 0: Person owes me
-    # Net < 0: I owe person
-    # Net = 0: Settled
     net = round((they_owe_me - settled_by_them) - (i_owe_them - settled_by_me), 2)
 
     return {
@@ -161,7 +197,7 @@ def get_person_balance_breakdown(conn: sqlite3.Connection, person_id: int) -> di
 
 
 def get_all_people_debt_aggregates(conn: sqlite3.Connection) -> tuple[float, float]:
-    """Returns (total_owes_by_others, total_i_owe_others) summed across all persons with net non-zero balances."""
+    """Returns (total_owes_by_others, total_i_owe_others) summed across all active persons."""
     persons = search_persons(conn)
     total_owes_by_others = 0.0
     total_i_owe_others = 0.0

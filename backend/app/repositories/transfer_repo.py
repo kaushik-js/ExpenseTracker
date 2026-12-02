@@ -25,13 +25,15 @@ def create_transfer(
 def get_transfer_by_id(conn: sqlite3.Connection, transfer_id: int) -> sqlite3.Row | None:
     cursor = conn.execute(
         """
-        SELECT t.id, t.from_account_id, fa.bank_name AS from_account_name,
-               t.to_account_id, ta.bank_name AS to_account_name,
+        SELECT t.id, t.from_account_id,
+               CASE WHEN fa.deleted_at IS NULL THEN fa.bank_name ELSE fa.bank_name || ' (In Bin)' END AS from_account_name,
+               t.to_account_id,
+               CASE WHEN ta.deleted_at IS NULL THEN ta.bank_name ELSE ta.bank_name || ' (In Bin)' END AS to_account_name,
                t.amount, t.transfer_at, t.notes, t.created_at
         FROM transfers t
         JOIN bank_accounts fa ON t.from_account_id = fa.id
         JOIN bank_accounts ta ON t.to_account_id = ta.id
-        WHERE t.id = ?
+        WHERE t.id = ? AND t.deleted_at IS NULL
         """,
         (transfer_id,),
     )
@@ -44,13 +46,15 @@ def list_transfers(
     if account_id is not None:
         cursor = conn.execute(
             """
-            SELECT t.id, t.from_account_id, fa.bank_name AS from_account_name,
-                   t.to_account_id, ta.bank_name AS to_account_name,
+            SELECT t.id, t.from_account_id,
+                   CASE WHEN fa.deleted_at IS NULL THEN fa.bank_name ELSE fa.bank_name || ' (In Bin)' END AS from_account_name,
+                   t.to_account_id,
+                   CASE WHEN ta.deleted_at IS NULL THEN ta.bank_name ELSE ta.bank_name || ' (In Bin)' END AS to_account_name,
                    t.amount, t.transfer_at, t.notes, t.created_at
             FROM transfers t
             JOIN bank_accounts fa ON t.from_account_id = fa.id
             JOIN bank_accounts ta ON t.to_account_id = ta.id
-            WHERE t.from_account_id = ? OR t.to_account_id = ?
+            WHERE t.deleted_at IS NULL AND (t.from_account_id = ? OR t.to_account_id = ?)
             ORDER BY t.transfer_at DESC, t.id DESC
             LIMIT ? OFFSET ?
             """,
@@ -59,12 +63,15 @@ def list_transfers(
     else:
         cursor = conn.execute(
             """
-            SELECT t.id, t.from_account_id, fa.bank_name AS from_account_name,
-                   t.to_account_id, ta.bank_name AS to_account_name,
+            SELECT t.id, t.from_account_id,
+                   CASE WHEN fa.deleted_at IS NULL THEN fa.bank_name ELSE fa.bank_name || ' (In Bin)' END AS from_account_name,
+                   t.to_account_id,
+                   CASE WHEN ta.deleted_at IS NULL THEN ta.bank_name ELSE ta.bank_name || ' (In Bin)' END AS to_account_name,
                    t.amount, t.transfer_at, t.notes, t.created_at
             FROM transfers t
             JOIN bank_accounts fa ON t.from_account_id = fa.id
             JOIN bank_accounts ta ON t.to_account_id = ta.id
+            WHERE t.deleted_at IS NULL
             ORDER BY t.transfer_at DESC, t.id DESC
             LIMIT ? OFFSET ?
             """,
@@ -76,5 +83,12 @@ def list_transfers(
 def delete_transfer(conn: sqlite3.Connection, transfer_id: int) -> sqlite3.Row | None:
     row = get_transfer_by_id(conn, transfer_id)
     if row:
-        conn.execute("DELETE FROM transfers WHERE id = ?", (transfer_id,))
+        conn.execute(
+            """
+            UPDATE transfers
+            SET deleted_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            WHERE id = ? AND deleted_at IS NULL
+            """,
+            (transfer_id,),
+        )
     return row

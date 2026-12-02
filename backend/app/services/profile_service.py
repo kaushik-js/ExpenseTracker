@@ -1,5 +1,5 @@
 import sqlite3
-from app.repositories import profile_repo
+from app.repositories import bin_repo, profile_repo
 from app.schemas.profile import UserProfileResponse, UserProfileUpdate
 
 
@@ -23,6 +23,9 @@ class ProfileService:
                 email=data.email,
                 phone=data.phone,
                 currency=data.currency,
+                bin_retention_days=data.bin_retention_days,
             )
+            if data.bin_retention_days is not None:
+                bin_repo.purge_expired(conn, row["bin_retention_days"])
         symbol = _currency_to_symbol(row["currency"])
         return UserProfileResponse(**dict(row), currency_symbol=symbol)

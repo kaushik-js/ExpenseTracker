@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react'
 import { useCurrency } from '../context/CurrencyContext'
 
 export default function ProfilePage() {
-  const { profile, updateProfile, currencySymbol, loading } = useCurrency()
+  const { profile, updateProfile, loading } = useCurrency()
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
     currency: 'INR',
+    bin_retention_days: 7,
   })
   const [saving, setSaving] = useState(false)
   const [statusMessage, setStatusMessage] = useState(null)
@@ -19,6 +20,7 @@ export default function ProfilePage() {
         email: profile.email || '',
         phone: profile.phone || '',
         currency: profile.currency || 'INR',
+        bin_retention_days: profile.bin_retention_days ?? 7,
       })
     }
   }, [profile])
@@ -28,8 +30,11 @@ export default function ProfilePage() {
     setSaving(true)
     setStatusMessage(null)
     try {
-      await updateProfile(formData)
-      setStatusMessage({ type: 'success', text: 'Profile & currency preferences updated successfully!' })
+      await updateProfile({
+        ...formData,
+        bin_retention_days: parseInt(formData.bin_retention_days, 10) || 7,
+      })
+      setStatusMessage({ type: 'success', text: 'Profile, currency & bin preferences updated successfully!' })
     } catch (err) {
       setStatusMessage({ type: 'error', text: err.message })
     } finally {
@@ -43,7 +48,7 @@ export default function ProfilePage() {
     <div style={{ maxWidth: 650, margin: '0 auto' }}>
       <h1 style={{ marginBottom: '0.5rem' }}>User Profile &amp; Preferences</h1>
       <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
-        Manage your user details and choose your preferred currency symbol across the application.
+        Manage your user details, preferred currency symbol, and Recycle Bin auto-delete retention period.
       </p>
 
       <div className="card">
@@ -136,6 +141,30 @@ export default function ProfilePage() {
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Symbol: $</div>
                 </div>
               </label>
+            </div>
+          </div>
+
+          {/* Unified Bin Auto-Delete Retention */}
+          <div style={{ marginBottom: '1.5rem', borderTop: '1px solid var(--border)', paddingTop: '1.25rem' }}>
+            <label className="card-title" style={{ display: 'block', marginBottom: '0.25rem' }}>
+              Recycle Bin Auto-Delete After (Days)
+            </label>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
+              Deleted transactions, contacts, categories, accounts, settlements, and transfers stay in the Unified Bin
+              and are automatically purged permanently after this many days (default: 7 days).
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <input
+                type="number"
+                min="1"
+                max="365"
+                required
+                className="input"
+                style={{ maxWidth: 140 }}
+                value={formData.bin_retention_days}
+                onChange={(e) => setFormData({ ...formData, bin_retention_days: e.target.value })}
+              />
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>days (1–365)</span>
             </div>
           </div>
 

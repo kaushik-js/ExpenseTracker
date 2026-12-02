@@ -5,7 +5,7 @@ from typing import Any
 def get_profile(conn: sqlite3.Connection) -> sqlite3.Row:
     cursor = conn.execute(
         """
-        SELECT id, name, email, phone, currency, created_at, updated_at
+        SELECT id, name, email, phone, currency, bin_retention_days, created_at, updated_at
         FROM user_profile
         ORDER BY id ASC
         LIMIT 1
@@ -15,8 +15,8 @@ def get_profile(conn: sqlite3.Connection) -> sqlite3.Row:
     if not row:
         conn.execute(
             """
-            INSERT INTO user_profile (id, name, email, phone, currency)
-            VALUES (1, 'User', '', '', 'INR')
+            INSERT INTO user_profile (id, name, email, phone, currency, bin_retention_days)
+            VALUES (1, 'User', '', '', 'INR', 7)
             """
         )
         return get_profile(conn)
@@ -29,8 +29,8 @@ def update_profile(
     email: str | None = None,
     phone: str | None = None,
     currency: str | None = None,
+    bin_retention_days: int | None = None,
 ) -> sqlite3.Row:
-    # Ensure profile row 1 exists
     current = get_profile(conn)
 
     fields = []
@@ -47,6 +47,9 @@ def update_profile(
     if currency is not None:
         fields.append("currency = ?")
         values.append(currency)
+    if bin_retention_days is not None:
+        fields.append("bin_retention_days = ?")
+        values.append(bin_retention_days)
 
     if not fields:
         return current
@@ -59,7 +62,7 @@ def update_profile(
         UPDATE user_profile
         SET {', '.join(fields)}
         WHERE id = ?
-        RETURNING id, name, email, phone, currency, created_at, updated_at
+        RETURNING id, name, email, phone, currency, bin_retention_days, created_at, updated_at
         """,
         values,
     )

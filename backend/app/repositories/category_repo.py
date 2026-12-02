@@ -7,6 +7,7 @@ def get_all_categories(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         """
         SELECT id, name, type, icon
         FROM categories
+        WHERE deleted_at IS NULL
         ORDER BY name ASC
         """
     )
@@ -18,7 +19,7 @@ def get_category_by_id(conn: sqlite3.Connection, category_id: int) -> sqlite3.Ro
         """
         SELECT id, name, type, icon
         FROM categories
-        WHERE id = ?
+        WHERE id = ? AND deleted_at IS NULL
         """,
         (category_id,),
     )
@@ -64,7 +65,7 @@ def update_category(
         f"""
         UPDATE categories
         SET {', '.join(fields)}
-        WHERE id = ?
+        WHERE id = ? AND deleted_at IS NULL
         RETURNING id, name, type, icon
         """,
         values,
@@ -73,11 +74,21 @@ def update_category(
 
 
 def count_category_transactions(conn: sqlite3.Connection, category_id: int) -> int:
-    cursor = conn.execute("SELECT COUNT(*) AS count FROM transactions WHERE category_id = ?", (category_id,))
+    cursor = conn.execute(
+        "SELECT COUNT(*) AS count FROM transactions WHERE category_id = ? AND deleted_at IS NULL",
+        (category_id,),
+    )
     row = cursor.fetchone()
     return int(row["count"]) if row else 0
 
 
 def delete_category(conn: sqlite3.Connection, category_id: int) -> bool:
-    cursor = conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+    cursor = conn.execute(
+        """
+        UPDATE categories
+        SET deleted_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        WHERE id = ? AND deleted_at IS NULL
+        """,
+        (category_id,),
+    )
     return cursor.rowcount > 0

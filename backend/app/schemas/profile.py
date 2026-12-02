@@ -7,6 +7,7 @@ class UserProfileBase(BaseModel):
     email: str | None = Field(default="", max_length=100)
     phone: str | None = Field(default="", max_length=20)
     currency: Literal["USD", "INR"] = "INR"
+    bin_retention_days: int = Field(default=7, ge=1, le=365)
 
 
 class UserProfileUpdate(BaseModel):
@@ -14,6 +15,7 @@ class UserProfileUpdate(BaseModel):
     email: str | None = Field(default=None, max_length=100)
     phone: str | None = Field(default=None, max_length=20)
     currency: Literal["USD", "INR"] | None = None
+    bin_retention_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class UserProfileResponse(UserProfileBase):

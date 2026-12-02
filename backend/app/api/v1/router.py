@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.accounts import router as accounts_router
 from app.api.v1.backup import router as backup_router
+from app.api.v1.bin import router as bin_router
 from app.api.v1.categories import router as categories_router
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.persons import router as persons_router
@@ -19,5 +20,6 @@ api_router.include_router(persons_router)
 api_router.include_router(transactions_router)
 api_router.include_router(settlements_router)
 api_router.include_router(transfers_router)
+api_router.include_router(bin_router)
 api_router.include_router(backup_router)
 api_router.include_router(dashboard_router)

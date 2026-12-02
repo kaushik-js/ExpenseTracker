@@ -92,14 +92,15 @@ def get_transaction_by_id(conn: sqlite3.Connection, transaction_id: int) -> sqli
         """
         SELECT t.id, t.type, t.amount, t.my_share_amount, t.description,
                t.transaction_at, t.category_id, c.name AS category_name,
-               t.bank_account_id, b.bank_name,
+               CASE WHEN b.deleted_at IS NULL THEN t.bank_account_id ELSE NULL END AS bank_account_id,
+               CASE WHEN b.deleted_at IS NULL THEN b.bank_name ELSE NULL END AS bank_name,
                t.paid_by_person_id, p.name AS paid_by_person_name,
                t.created_at, t.updated_at
         FROM transactions t
         JOIN categories c ON t.category_id = c.id
         LEFT JOIN bank_accounts b ON t.bank_account_id = b.id
         LEFT JOIN persons p ON t.paid_by_person_id = p.id
-        WHERE t.id = ?
+        WHERE t.id = ? AND t.deleted_at IS NULL
         """,
         (transaction_id,),
     )
@@ -130,7 +131,7 @@ def list_transactions(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[sqlite3.Row], int]:
-    conditions = ["1=1"]
+    conditions = ["t.deleted_at IS NULL"]
     params: list[Any] = []
 
     if tx_type and tx_type != "ALL":
@@ -142,10 +143,10 @@ def list_transactions(
         params.append(category_id)
 
     if bank_account_id is not None:
-        conditions.append("t.bank_account_id = ?")
+        conditions.append("t.bank_account_id = ? AND b.deleted_at IS NULL")
         params.append(bank_account_id)
     elif bank_filter == "NONE":
-        conditions.append("t.bank_account_id IS NULL")
+        conditions.append("(t.bank_account_id IS NULL OR b.deleted_at IS NOT NULL)")
 
     if person_id is not None:
         conditions.append(
@@ -249,7 +250,8 @@ def list_transactions(
         f"""
         SELECT t.id, t.type, t.amount, t.my_share_amount, t.description,
                t.transaction_at, t.category_id, c.name AS category_name,
-               t.bank_account_id, b.bank_name,
+               CASE WHEN b.deleted_at IS NULL THEN t.bank_account_id ELSE NULL END AS bank_account_id,
+               CASE WHEN b.deleted_at IS NULL THEN b.bank_name ELSE NULL END AS bank_name,
                t.paid_by_person_id, p.name AS paid_by_person_name,
                t.created_at, t.updated_at
         FROM transactions t
@@ -334,5 +336,13 @@ def update_transaction(
 
 
 def delete_transaction(conn: sqlite3.Connection, tx_id: int) -> bool:
-    cursor = conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+    cursor = conn.execute(
+        """
+        UPDATE transactions
+        SET deleted_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            updated_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        WHERE id = ? AND deleted_at IS NULL
+        """,
+        (tx_id,),
+    )
     return cursor.rowcount > 0

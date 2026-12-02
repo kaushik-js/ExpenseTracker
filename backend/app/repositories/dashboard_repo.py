@@ -12,7 +12,7 @@ def _build_dashboard_filters(
     debt_filter: str | None = None,
     include_type_filter: bool = True,
 ) -> tuple[str, list[Any]]:
-    conditions = ["1=1"]
+    conditions = ["t.deleted_at IS NULL"]
     params: list[Any] = []
 
     if include_type_filter and tx_type and tx_type != "ALL":

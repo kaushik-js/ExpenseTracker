@@ -25,7 +25,7 @@ def get_account_by_id(conn: sqlite3.Connection, account_id: int) -> sqlite3.Row 
         """
         SELECT id, bank_name, account_number, account_type, current_balance, created_at, updated_at
         FROM bank_accounts
-        WHERE id = ?
+        WHERE id = ? AND deleted_at IS NULL
         """,
         (account_id,),
     )
@@ -37,6 +37,7 @@ def get_all_accounts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         """
         SELECT id, bank_name, account_number, account_type, current_balance, created_at, updated_at
         FROM bank_accounts
+        WHERE deleted_at IS NULL
         ORDER BY id ASC
         """
     )
@@ -76,7 +77,7 @@ def update_account(
         f"""
         UPDATE bank_accounts
         SET {', '.join(fields)}
-        WHERE id = ?
+        WHERE id = ? AND deleted_at IS NULL
         RETURNING id, bank_name, account_number, account_type, current_balance, created_at, updated_at
         """,
         values,
@@ -97,11 +98,21 @@ def adjust_balance(conn: sqlite3.Connection, account_id: int, delta: float) -> N
 
 
 def delete_account(conn: sqlite3.Connection, account_id: int) -> bool:
-    cursor = conn.execute("DELETE FROM bank_accounts WHERE id = ?", (account_id,))
+    cursor = conn.execute(
+        """
+        UPDATE bank_accounts
+        SET deleted_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            updated_at = (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        WHERE id = ? AND deleted_at IS NULL
+        """,
+        (account_id,),
+    )
     return cursor.rowcount > 0
 
 
 def get_total_bank_balance(conn: sqlite3.Connection) -> float:
-    cursor = conn.execute("SELECT ROUND(COALESCE(SUM(current_balance), 0.0), 2) AS total FROM bank_accounts")
+    cursor = conn.execute(
+        "SELECT ROUND(COALESCE(SUM(current_balance), 0.0), 2) AS total FROM bank_accounts WHERE deleted_at IS NULL"
+    )
     row = cursor.fetchone()
     return float(row["total"]) if row else 0.0

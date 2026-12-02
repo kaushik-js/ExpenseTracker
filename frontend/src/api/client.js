@@ -85,4 +85,13 @@ export const api = {
       body: formData,
     })
   },
+
+  // Unified Recycle Bin
+  getBin: (entityType = '') =>
+    apiRequest(`/bin${entityType ? `?entity_type=${encodeURIComponent(entityType)}` : ''}`),
+  restoreBinItem: (entityType, entityId) =>
+    apiRequest(`/bin/${entityType}/${entityId}/restore`, { method: 'POST' }),
+  permanentDeleteBinItem: (entityType, entityId) =>
+    apiRequest(`/bin/${entityType}/${entityId}`, { method: 'DELETE' }),
+  emptyBin: () => apiRequest('/bin', { method: 'DELETE' }),
 }

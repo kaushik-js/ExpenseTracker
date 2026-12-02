@@ -80,14 +80,13 @@ class PersonService:
             existing = person_repo.get_person_by_id(conn, person_id)
             if not existing:
                 raise AppError("PERSON_NOT_FOUND", f"Person with ID {person_id} not found.", 404)
-            try:
-                person_repo.delete_person(conn, person_id)
-            except sqlite3.IntegrityError:
+            if person_repo.has_active_person_references(conn, person_id):
                 raise AppError(
                     "PERSON_IN_USE",
                     "Cannot delete person because they are referenced in transactions or settlements.",
                     409,
                 )
+            person_repo.delete_person(conn, person_id)
 
     @staticmethod
     def get_person_dashboard(conn: sqlite3.Connection, person_id: int) -> PersonDashboardResponse:
@@ -123,7 +122,7 @@ class PersonService:
                    s.share_amount AS person_share
             FROM transactions t
             JOIN transaction_splits s ON s.transaction_id = t.id
-            WHERE t.paid_by_person_id IS NULL AND s.person_id = ?
+            WHERE t.deleted_at IS NULL AND t.paid_by_person_id IS NULL AND s.person_id = ?
             """,
             (person_id,),
         )
@@ -146,7 +145,7 @@ class PersonService:
             """
             SELECT t.id, t.transaction_at, t.description, t.amount, t.my_share_amount
             FROM transactions t
-            WHERE t.paid_by_person_id = ?
+            WHERE t.deleted_at IS NULL AND t.paid_by_person_id = ?
             """,
             (person_id,),
         )

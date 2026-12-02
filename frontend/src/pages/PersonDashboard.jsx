@@ -136,16 +136,18 @@ export default function PersonDashboard() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+      <div className="page-header">
         <div>
           <h1>Persons &amp; Split Tracking</h1>
           <p style={{ color: 'var(--text-muted)' }}>
             Manage contacts, track who owes whom, and settle balances in <strong>{currencySymbol}</strong>.
           </p>
         </div>
-        <button className="btn" onClick={openCreatePersonModal}>
-          + Add Contact
-        </button>
+        <div className="page-header-actions">
+          <button className="btn" onClick={openCreatePersonModal}>
+            + Add Contact
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-2">
@@ -179,14 +181,14 @@ export default function PersonDashboard() {
                     }}
                     onClick={() => selectPerson(p.person.id)}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <div>
                         <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>{p.person.name}</h3>
                         {p.person.phone && (
                           <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{p.person.phone}</p>
                         )}
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
                         {p.status === 'OWES_ME' && (
                           <span className="badge badge-success">Owes Me: {formatAmount(net)}</span>
                         )}
@@ -225,7 +227,7 @@ export default function PersonDashboard() {
             <div>
               {/* Summary Card */}
               <div className="card" style={{ marginBottom: '1.25rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
                   <div>
                     <h2 style={{ fontSize: '1.25rem' }}>{personDashboard.person.name}'s Dashboard</h2>
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>

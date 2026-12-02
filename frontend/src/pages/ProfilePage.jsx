@@ -126,7 +126,7 @@ export default function ProfilePage() {
             <label className="card-title" style={{ marginBottom: '0.75rem', display: 'block' }}>
               Preferred Currency
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="form-grid-2">
               <label
                 style={{
                   display: 'flex',

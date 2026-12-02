@@ -85,7 +85,7 @@ export default function RecycleBinPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+      <div className="page-header">
         <div>
           <h1>Unified Recycle Bin</h1>
           <p style={{ color: 'var(--text-muted)' }}>
@@ -96,9 +96,11 @@ export default function RecycleBinPage() {
           </p>
         </div>
         {items.length > 0 && (
-          <button className="btn btn-danger" onClick={handleEmptyBin}>
-            Empty Bin ({items.length})
-          </button>
+          <div className="page-header-actions">
+            <button className="btn btn-danger" onClick={handleEmptyBin}>
+              Empty Bin ({items.length})
+            </button>
+          </div>
         )}
       </div>
 

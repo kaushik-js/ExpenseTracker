@@ -62,16 +62,18 @@ export default function CategoriesPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+      <div className="page-header">
         <div>
           <h1>Income &amp; Expense Categories</h1>
           <p style={{ color: 'var(--text-muted)' }}>
             Customize your transaction categories, icons, and flow types.
           </p>
         </div>
-        <button className="btn" onClick={openCreateModal}>
-          + Add Category
-        </button>
+        <div className="page-header-actions">
+          <button className="btn" onClick={openCreateModal}>
+            + Add Category
+          </button>
+        </div>
       </div>
 
       {loading ? (

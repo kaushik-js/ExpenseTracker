@@ -39,6 +39,7 @@ export default function TransactionTable({
   const [sortBy, setSortBy] = useState('transaction_at')
   const [sortOrder, setSortOrder] = useState('desc')
   const [colFilters, setColFilters] = useState(EMPTY_COL_FILTERS)
+  const [showMobileFilters, setShowMobileFilters] = useState(false)
 
   const baseFiltersKey = JSON.stringify(baseFilters)
 
@@ -174,7 +175,7 @@ export default function TransactionTable({
         )}
       </div>
 
-      <div className="table-container">
+      <div className="desktop-only table-container">
         <table>
           <thead>
             <tr>
@@ -410,6 +411,215 @@ export default function TransactionTable({
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Mobile Card View & Collapsible Filter/Sort Panel */}
+      <div className="mobile-only">
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          <input
+            type="text"
+            className="input"
+            placeholder="Search description..."
+            value={colFilters.q}
+            onChange={(e) => handleColFilterChange('q', e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ whiteSpace: 'nowrap' }}
+            onClick={() => setShowMobileFilters((v) => !v)}
+          >
+            {showMobileFilters ? 'Hide Filters' : 'Filters & Sort'}
+          </button>
+        </div>
+
+        {showMobileFilters && (
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius)',
+              padding: '0.75rem',
+              marginBottom: '0.85rem',
+            }}
+          >
+            <div className="form-grid-2">
+              <div>
+                <label className="card-title">Sort By</label>
+                <select className="select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                  <option value="transaction_at">Date</option>
+                  <option value="amount">Total Amount</option>
+                  <option value="my_share_amount">My Share</option>
+                  <option value="description">Description</option>
+                  <option value="category_name">Category</option>
+                  <option value="paid_by_person_name">Paid By</option>
+                  <option value="bank_name">Account</option>
+                  <option value="splits_total">Splits</option>
+                </select>
+              </div>
+              <div>
+                <label className="card-title">Order</label>
+                <select className="select" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)}>
+                  <option value="desc">Descending (Newest / High)</option>
+                  <option value="asc">Ascending (Oldest / Low)</option>
+                </select>
+              </div>
+              <div>
+                <label className="card-title">Flow Type</label>
+                <select
+                  className="select"
+                  value={colFilters.type}
+                  onChange={(e) => handleColFilterChange('type', e.target.value)}
+                >
+                  <option value="">All Types</option>
+                  <option value="EXPENSE">Expense</option>
+                  <option value="INCOME">Income</option>
+                </select>
+              </div>
+              <div>
+                <label className="card-title">Category</label>
+                <select
+                  className="select"
+                  value={colFilters.category_id}
+                  onChange={(e) => handleColFilterChange('category_id', e.target.value)}
+                >
+                  <option value="">All Categories</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="card-title">Paid By</label>
+                <select
+                  className="select"
+                  value={colFilters.paid_by}
+                  onChange={(e) => handleColFilterChange('paid_by', e.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value="SELF">Self</option>
+                  <option value="OTHERS">Others</option>
+                  {persons.map((p) => (
+                    <option key={p.person.id} value={String(p.person.id)}>
+                      {p.person.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="card-title">Account</label>
+                <select
+                  className="select"
+                  value={colFilters.bank_select}
+                  onChange={(e) => handleColFilterChange('bank_select', e.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value="NONE">Unlinked</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={String(a.id)}>
+                      {a.bank_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="card-title">Date Prefix</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="YYYY-MM-DD"
+                  value={colFilters.date_query}
+                  onChange={(e) => handleColFilterChange('date_query', e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="card-title">Splits</label>
+                <select
+                  className="select"
+                  value={colFilters.split_select}
+                  onChange={(e) => handleColFilterChange('split_select', e.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value="YES">Has Splits</option>
+                  <option value="NO">No Splits</option>
+                  {persons.map((p) => (
+                    <option key={p.person.id} value={String(p.person.id)}>
+                      With {p.person.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+          {loading && !hasLoadedOnce ? (
+            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+              Loading transactions...
+            </p>
+          ) : transactions.length === 0 ? (
+            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+              No matching transactions found.
+            </p>
+          ) : (
+            transactions.map((tx) => (
+              <div key={tx.id} className="mobile-tx-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '0.98rem' }}>{tx.description}</div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                      {tx.transaction_at.substring(0, 10)} &bull; {tx.paid_by_person_name || 'Self'} &bull;{' '}
+                      {tx.bank_name || '—'}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      fontSize: '1rem',
+                      whiteSpace: 'nowrap',
+                      color: tx.type === 'INCOME' ? 'var(--success)' : 'var(--danger)',
+                    }}
+                  >
+                    {tx.type === 'INCOME' ? '+' : '-'}
+                    {formatAmount(tx.amount)}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center', fontSize: '0.8rem' }}>
+                  <span className="badge badge-neutral">{tx.category_name}</span>
+                  <span className="badge badge-neutral">My Share: {formatAmount(tx.my_share_amount)}</span>
+                  {tx.splits.length > 0 && (
+                    <span className="badge badge-warning">
+                      Splits: {tx.splits.map((s) => `${s.person_name} ${formatAmount(s.share_amount)}`).join(', ')}
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.2rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => onEdit && onEdit(tx)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => handleDelete(tx.id)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
       {/* Pagination */}

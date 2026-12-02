@@ -140,23 +140,25 @@ export default function MainDashboard() {
   return (
     <div>
       {/* Header with Quick Add Button */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+      <div className="page-header">
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Financial Analytics Dashboard</h1>
+          <h1 style={{ fontSize: '1.65rem', fontWeight: 700 }}>Financial Analytics Dashboard</h1>
           <p style={{ color: 'var(--text-muted)' }}>Track expenditure, split balances, and account net worth.</p>
         </div>
-        <button
-          className="btn"
-          style={{ fontSize: '1rem', padding: '0.6rem 1.25rem' }}
-          onClick={openCreateModal}
-        >
-          + Add Transaction
-        </button>
+        <div className="page-header-actions">
+          <button
+            className="btn"
+            style={{ fontSize: '0.95rem', padding: '0.55rem 1.15rem' }}
+            onClick={openCreateModal}
+          >
+            + Add Transaction
+          </button>
+        </div>
       </div>
 
       {/* Filter Bar */}
       <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+        <div className="filter-bar-grid">
           <div>
             <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>Granularity</label>
             <select
@@ -350,25 +352,7 @@ export default function MainDashboard() {
       {/* Floating Action Button (FAB) */}
       <button
         onClick={openCreateModal}
-        style={{
-          position: 'fixed',
-          bottom: '2rem',
-          right: '2rem',
-          width: '56px',
-          height: '56px',
-          borderRadius: '50%',
-          background: 'var(--primary)',
-          color: '#fff',
-          border: 'none',
-          boxShadow: '0 4px 12px rgba(79, 70, 229, 0.4)',
-          fontSize: '2rem',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          zIndex: 50,
-          transition: 'transform 0.2s',
-        }}
+        className="fab-btn"
         title="Add Transaction"
       >
         +

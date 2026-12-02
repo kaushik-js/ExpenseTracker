@@ -345,7 +345,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                 {formError}
               </div>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div className="form-grid-2">
               <div>
                 <label className="card-title">Type</label>
                 <select
@@ -382,7 +382,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div className="form-grid-2">
               <div>
                 <label className="card-title">Total Amount ({currencySymbol})</label>
                 <input
@@ -430,7 +430,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div className="form-grid-2">
               <div>
                 <label className="card-title">Date &amp; Time</label>
                 <input
@@ -543,7 +543,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                     Close
                   </button>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <div className="form-grid-2">
                   <input
                     type="text"
                     className="input"

@@ -46,16 +46,18 @@ export default function TransactionsPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+      <div className="page-header">
         <div>
           <h1>Expense &amp; Income Transactions</h1>
           <p style={{ color: 'var(--text-muted)' }}>
-            All amounts displayed in <strong>{currencySymbol}</strong>. Click any column header to sort or use the row below headers to filter.
+            All amounts displayed in <strong>{currencySymbol}</strong>. Click headers to sort or filter below.
           </p>
         </div>
-        <button className="btn" onClick={openCreateModal}>
-          + Add Transaction
-        </button>
+        <div className="page-header-actions">
+          <button className="btn" onClick={openCreateModal}>
+            + Add Transaction
+          </button>
+        </div>
       </div>
 
       <div className="card">

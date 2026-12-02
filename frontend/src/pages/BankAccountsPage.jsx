@@ -119,14 +119,14 @@ export default function BankAccountsPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+      <div className="page-header">
         <div>
           <h1>Bank &amp; Credit Card Profiles</h1>
           <p style={{ color: 'var(--text-muted)' }}>
             Track savings, checking, credit cards, and inter-account transfers in <strong>{currencySymbol}</strong>.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="page-header-actions">
           <button className="btn btn-secondary" onClick={openTransferModal}>
             ⇄ Transfer Funds
           </button>
@@ -321,7 +321,7 @@ export default function BankAccountsPage() {
               </button>
             </div>
             <form onSubmit={handleTransferSubmit}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+              <div className="form-grid-2">
                 <div>
                   <label className="card-title">From Account</label>
                   <select
@@ -352,7 +352,7 @@ export default function BankAccountsPage() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+              <div className="form-grid-2">
                 <div>
                   <label className="card-title">Transfer Amount ({currencySymbol})</label>
                   <input

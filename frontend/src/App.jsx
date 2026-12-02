@@ -11,7 +11,7 @@ import ProfilePage from './pages/ProfilePage.jsx'
 import RecycleBinPage from './pages/RecycleBinPage.jsx'
 
 function AppNavigation() {
-  const { profile, currencySymbol } = useCurrency()
+  const { profile, currencySymbol, syncState } = useCurrency()
   const [menuOpen, setMenuOpen] = useState(false)
 
   const closeMenu = () => setMenuOpen(false)
@@ -23,6 +23,15 @@ function AppNavigation() {
           ExpenseTracker
         </NavLink>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <NavLink
+            to="/backup"
+            onClick={closeMenu}
+            className="mobile-only badge badge-neutral"
+            style={{ textDecoration: 'none', padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
+            title={syncState.linked ? `Synced (v${syncState.version})` : 'Local Browser DB'}
+          >
+            {syncState.linked ? '☁️ Synced' : '🔒 Local'}
+          </NavLink>
           <NavLink
             to="/profile"
             onClick={closeMenu}
@@ -91,8 +100,15 @@ function AppNavigation() {
           to="/backup"
           onClick={closeMenu}
           className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
         >
-          Backup &amp; Restore
+          <span>Backup &amp; Sync</span>
+          <span
+            className={`badge ${syncState.linked ? 'badge-success' : 'badge-neutral'}`}
+            style={{ fontSize: '0.7rem', padding: '0.08rem 0.35rem' }}
+          >
+            {syncState.linked ? '☁️' : '🔒'}
+          </span>
         </NavLink>
         <NavLink
           to="/profile"
@@ -110,24 +126,76 @@ function AppNavigation() {
   )
 }
 
+function AppContent() {
+  const { dbRevision, storageStats, syncState } = useCurrency()
+  const [bannerDismissed, setBannerDismissed] = useState(false)
+
+  return (
+    <div>
+      <AppNavigation />
+      <main className="container">
+        {storageStats?.legacyImported && !bannerDismissed && (
+          <div
+            className="card"
+            style={{
+              marginBottom: '1rem',
+              background: '#ecfdf5',
+              borderColor: '#6ee7b7',
+              color: '#065f46',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+            }}
+          >
+            <span style={{ fontSize: '0.9rem' }}>
+              Your existing data was imported into this device&apos;s private local SQLite database. Want to sync it to another device? Visit{' '}
+              <NavLink to="/backup" style={{ color: '#065f46', fontWeight: 700 }}>
+                Backup &amp; Sync
+              </NavLink>
+              .
+            </span>
+            <button type="button" className="close-btn" onClick={() => setBannerDismissed(true)}>
+              &times;
+            </button>
+          </div>
+        )}
+        {syncState.status === 'conflict' && (
+          <div
+            className="card"
+            style={{
+              marginBottom: '1rem',
+              background: '#fef2f2',
+              borderColor: '#fca5a5',
+              color: '#991b1b',
+              fontSize: '0.9rem',
+            }}
+          >
+            Sync conflict detected: {syncState.error}{' '}
+            <NavLink to="/backup" style={{ color: '#991b1b', fontWeight: 700 }}>
+              Resolve in Backup &amp; Sync
+            </NavLink>
+          </div>
+        )}
+        <Routes key={dbRevision}>
+          <Route path="/" element={<MainDashboard />} />
+          <Route path="/transactions" element={<TransactionsPage />} />
+          <Route path="/persons" element={<PersonDashboard />} />
+          <Route path="/accounts" element={<BankAccountsPage />} />
+          <Route path="/categories" element={<CategoriesPage />} />
+          <Route path="/bin" element={<RecycleBinPage />} />
+          <Route path="/backup" element={<BackupRestorePage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+        </Routes>
+      </main>
+    </div>
+  )
+}
+
 export default function App() {
   return (
     <CurrencyProvider>
-      <div>
-        <AppNavigation />
-        <main className="container">
-          <Routes>
-            <Route path="/" element={<MainDashboard />} />
-            <Route path="/transactions" element={<TransactionsPage />} />
-            <Route path="/persons" element={<PersonDashboard />} />
-            <Route path="/accounts" element={<BankAccountsPage />} />
-            <Route path="/categories" element={<CategoriesPage />} />
-            <Route path="/bin" element={<RecycleBinPage />} />
-            <Route path="/backup" element={<BackupRestorePage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-          </Routes>
-        </main>
-      </div>
+      <AppContent />
     </CurrencyProvider>
   )
 }

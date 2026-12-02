@@ -453,3 +453,47 @@ def get_db() -> Generator[sqlite3.Connection, None, None]:
         yield conn
     finally:
         conn.close()
+
+
+SYNC_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS migration_meta (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS sync_channels (
+    channel_id        TEXT PRIMARY KEY,
+    version           INTEGER NOT NULL DEFAULT 1,
+    ciphertext_b64    TEXT NOT NULL,
+    iv_b64            TEXT NOT NULL,
+    owner_token_hash  TEXT NOT NULL,
+    updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+"""
+
+
+def get_sync_connection(db_path: Path | None = None) -> sqlite3.Connection:
+    target = db_path or settings.SYNC_DB_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(target), timeout=10.0, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL;")
+    return conn
+
+
+def init_sync_db(db_path: Path | None = None) -> None:
+    conn = get_sync_connection(db_path)
+    try:
+        conn.executescript(SYNC_SCHEMA_SQL)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_sync_db() -> Generator[sqlite3.Connection, None, None]:
+    conn = get_sync_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()

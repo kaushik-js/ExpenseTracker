@@ -1,3 +1,4 @@
+import mimetypes
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -5,9 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+mimetypes.add_type("application/wasm", ".wasm")
+
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.core.database import init_db
+from app.core.database import init_db, init_sync_db
 from app.core.exceptions import register_exception_handlers
 
 
@@ -16,6 +19,7 @@ async def lifespan(app: FastAPI):
     # Ensure parent directory of database exists
     settings.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     init_db()
+    init_sync_db()
     yield
 
 

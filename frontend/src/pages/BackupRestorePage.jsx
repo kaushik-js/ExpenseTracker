@@ -1,8 +1,12 @@
 import React, { useState } from 'react'
 import { api } from '../api/client'
+import DeviceSyncPanel from '../components/DeviceSyncPanel'
+import { useCurrency } from '../context/CurrencyContext'
 
 export default function BackupRestorePage() {
+  const { refreshStorageStats } = useCurrency()
   const [selectedFile, setSelectedFile] = useState(null)
+  const [isDownloading, setIsDownloading] = useState(false)
   const [isRestoring, setIsRestoring] = useState(false)
   const [message, setMessage] = useState(null)
   const [error, setError] = useState(null)
@@ -15,6 +19,20 @@ export default function BackupRestorePage() {
     }
   }
 
+  const handleDownloadBackup = async () => {
+    setIsDownloading(true)
+    setMessage(null)
+    setError(null)
+    try {
+      const { filename } = await api.downloadBackup()
+      setMessage(`Exported local SQLite backup (${filename}).`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setIsDownloading(false)
+    }
+  }
+
   const handleRestore = async (e) => {
     e.preventDefault()
     if (!selectedFile) {
@@ -24,7 +42,7 @@ export default function BackupRestorePage() {
 
     if (
       !confirm(
-        'WARNING: Restoring from a backup will overwrite the current database. Make sure you have downloaded a backup first. Do you want to proceed?'
+        'WARNING: Restoring from a backup will overwrite your local database on this device. Make sure you have downloaded a backup first. Do you want to proceed?'
       )
     ) {
       return
@@ -36,13 +54,14 @@ export default function BackupRestorePage() {
 
     try {
       const res = await api.restoreBackup(selectedFile)
-      setMessage(res.message || 'Database restored successfully! Reloading data...')
+      await refreshStorageStats()
+      setMessage(res.message || 'Local database restored successfully! Reloading data...')
       setSelectedFile(null)
-      // Reset file input
-      document.getElementById('backup-file-input').value = ''
+      const fileInput = document.getElementById('backup-file-input')
+      if (fileInput) fileInput.value = ''
       setTimeout(() => {
         window.location.reload()
-      }, 1500)
+      }, 1000)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -52,32 +71,32 @@ export default function BackupRestorePage() {
 
   return (
     <div>
-      <h1 style={{ marginBottom: '1.25rem' }}>Data Backup &amp; Restore</h1>
+      <h1 style={{ marginBottom: '1.25rem' }}>Data Backup, Local Storage &amp; Sync</h1>
 
       <div className="grid grid-2">
         {/* Backup Card */}
         <div className="card">
-          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Download SQLite Backup</h2>
+          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Download Local SQLite Backup</h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-            Generates a live, consistent SQLite snapshot containing all your transactions, split ledgers, categories,
-            and bank profiles.
+            Exports your browser&apos;s local SQLite <code>.db</code> file containing all your transactions, split
+            ledgers, categories, and bank profiles.
           </p>
-          <a
-            href={api.downloadBackupUrl}
+          <button
+            type="button"
             className="btn"
-            style={{ textDecoration: 'none', display: 'inline-block' }}
-            download
+            disabled={isDownloading}
+            onClick={handleDownloadBackup}
           >
-            &#128190; Download Backup (.db)
-          </a>
+            {isDownloading ? 'Exporting...' : '💾 Download Backup (.db)'}
+          </button>
         </div>
 
         {/* Restore Card */}
         <div className="card">
-          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Restore From Backup</h2>
+          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Restore Into Local Database</h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
             Upload a valid <code>.db</code>, <code>.sqlite</code>, or <code>.sqlite3</code> backup file to replace the
-            current database state.
+            local database stored on this browser.
           </p>
 
           <form onSubmit={handleRestore}>
@@ -131,6 +150,8 @@ export default function BackupRestorePage() {
           )}
         </div>
       </div>
+
+      <DeviceSyncPanel />
     </div>
   )
 }

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { useCurrency } from '../context/CurrencyContext'
 
 export default function ProfilePage() {
-  const { profile, updateProfile, loading } = useCurrency()
+  const { profile, updateProfile, deleteAccount, loading } = useCurrency()
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -12,6 +13,12 @@ export default function ProfilePage() {
   })
   const [saving, setSaving] = useState(false)
   const [statusMessage, setStatusMessage] = useState(null)
+
+  // Delete Account Modal state
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
+  const [confirmText, setConfirmText] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState(null)
 
   useEffect(() => {
     if (profile) {
@@ -42,6 +49,34 @@ export default function ProfilePage() {
     }
   }
 
+  const openDeleteModal = () => {
+    setConfirmText('')
+    setDeleteError(null)
+    setIsDeleteModalOpen(true)
+  }
+
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault()
+    if (confirmText.trim().toUpperCase() !== 'DELETE') {
+      setDeleteError('Please type DELETE to confirm permanent account deletion.')
+      return
+    }
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      const res = await deleteAccount()
+      setIsDeleteModalOpen(false)
+      setStatusMessage({
+        type: 'success',
+        text: res?.message || 'Account deleted and all data cleared.',
+      })
+    } catch (err) {
+      setDeleteError(err.message)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   if (loading) return <p>Loading profile...</p>
 
   return (
@@ -51,7 +86,7 @@ export default function ProfilePage() {
         Manage your user details, preferred currency symbol, and Recycle Bin auto-delete retention period.
       </p>
 
-      <div className="card">
+      <div className="card" style={{ marginBottom: '1.5rem' }}>
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '1rem' }}>
             <label className="card-title">Full Name</label>
@@ -190,6 +225,96 @@ export default function ProfilePage() {
           </div>
         </form>
       </div>
+
+      {/* Danger Zone: Delete Account */}
+      <div
+        className="card"
+        style={{
+          borderColor: '#fecaca',
+          background: '#fef2f2',
+        }}
+      >
+        <h2 style={{ fontSize: '1.1rem', color: '#991b1b', marginBottom: '0.4rem' }}>
+          Danger Zone — Delete Account
+        </h2>
+        <p style={{ fontSize: '0.88rem', color: '#7f1d1d', marginBottom: '1rem' }}>
+          Permanently delete your user profile and erase all transactions, split ledgers, contacts, bank &amp; card
+          profiles, custom categories, settlements, transfers, and bin items. This action cannot be undone.{' '}
+          <Link to="/backup" style={{ color: '#991b1b', fontWeight: 600 }}>
+            Download a backup first
+          </Link>{' '}
+          if you want to keep a copy.
+        </p>
+        <button type="button" className="btn btn-danger" onClick={openDeleteModal}>
+          Delete Account
+        </button>
+      </div>
+
+      {/* Delete Account Confirmation Modal */}
+      {isDeleteModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <div className="modal-header">
+              <h2 className="modal-title" style={{ color: '#991b1b' }}>
+                Confirm Account Deletion
+              </h2>
+              <button className="close-btn" onClick={() => setIsDeleteModalOpen(false)}>
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleDeleteAccount}>
+              <p style={{ marginBottom: '1rem', fontSize: '0.92rem', color: 'var(--text)' }}>
+                This will permanently wipe all your financial data and reset your account profile to a clean state.
+              </p>
+
+              {deleteError && (
+                <div
+                  style={{
+                    marginBottom: '0.85rem',
+                    padding: '0.75rem',
+                    borderRadius: '6px',
+                    background: '#fee2e2',
+                    border: '1px solid #fecaca',
+                    color: '#991b1b',
+                    fontSize: '0.88rem',
+                    fontWeight: 500,
+                  }}
+                >
+                  {deleteError}
+                </div>
+              )}
+
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label className="card-title">Type DELETE to confirm</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="DELETE"
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setIsDeleteModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger"
+                  disabled={deleting || confirmText.trim().toUpperCase() !== 'DELETE'}
+                >
+                  {deleting ? 'Deleting...' : 'Permanently Delete Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

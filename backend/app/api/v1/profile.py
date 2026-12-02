@@ -18,3 +18,8 @@ def update_profile(
     data: UserProfileUpdate, conn: sqlite3.Connection = Depends(get_db)
 ) -> UserProfileResponse:
     return ProfileService.update_profile(conn, data)
+
+
+@router.delete("")
+def delete_account(conn: sqlite3.Connection = Depends(get_db)) -> dict[str, str]:
+    return ProfileService.delete_account(conn)

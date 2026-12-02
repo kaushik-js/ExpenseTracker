@@ -7,6 +7,8 @@ const CurrencyContext = createContext({
   currencySymbol: '₹',
   formatAmount: (amount) => `₹${parseFloat(amount || 0).toFixed(2)}`,
   updateProfile: async () => {},
+  deleteAccount: async () => {},
+  reloadProfile: async () => {},
   loading: true,
 })
 
@@ -14,12 +16,15 @@ export function CurrencyProvider({ children }) {
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  const loadProfile = () => {
-    api
-      .getProfile()
-      .then((data) => setProfile(data))
-      .catch((err) => console.error('Failed to load user profile:', err))
-      .finally(() => setLoading(false))
+  const loadProfile = async () => {
+    try {
+      const data = await api.getProfile()
+      setProfile(data)
+    } catch (err) {
+      console.error('Failed to load user profile:', err)
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -30,6 +35,12 @@ export function CurrencyProvider({ children }) {
     const updated = await api.updateProfile(updates)
     setProfile(updated)
     return updated
+  }
+
+  const deleteAccount = async () => {
+    const res = await api.deleteProfile()
+    await loadProfile()
+    return res
   }
 
   const currencySymbol = profile?.currency_symbol || (profile?.currency === 'USD' ? '$' : '₹')
@@ -47,6 +58,8 @@ export function CurrencyProvider({ children }) {
         currencySymbol,
         formatAmount,
         updateProfile,
+        deleteAccount,
+        reloadProfile: loadProfile,
         loading,
       }}
     >

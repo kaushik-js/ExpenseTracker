@@ -67,3 +67,27 @@ def update_profile(
         values,
     )
     return cursor.fetchone()
+
+
+def delete_profile_and_all_data(conn: sqlite3.Connection) -> None:
+    from app.core.database import DEFAULT_CATEGORIES
+
+    conn.execute("DELETE FROM transaction_splits;")
+    conn.execute("DELETE FROM transactions;")
+    conn.execute("DELETE FROM settlements;")
+    conn.execute("DELETE FROM transfers;")
+    conn.execute("DELETE FROM bank_accounts;")
+    conn.execute("DELETE FROM persons;")
+    conn.execute("DELETE FROM categories;")
+    conn.execute("DELETE FROM user_profile;")
+
+    conn.executemany(
+        "INSERT OR IGNORE INTO categories (name, type, icon) VALUES (?, ?, ?)",
+        DEFAULT_CATEGORIES,
+    )
+    conn.execute(
+        """
+        INSERT INTO user_profile (id, name, email, phone, currency, bin_retention_days)
+        VALUES (1, 'User', '', '', 'INR', 7)
+        """
+    )

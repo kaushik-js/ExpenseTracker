@@ -86,6 +86,7 @@ export const api = {
   // User Profile & Preferences
   getProfile: () => apiRequest('/profile'),
   updateProfile: (data) => apiRequest('/profile', { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteProfile: () => apiRequest('/profile', { method: 'DELETE' }),
 
   // Accounts
   getAccounts: () => apiRequest('/accounts'),
